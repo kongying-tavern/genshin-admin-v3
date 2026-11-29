@@ -16,8 +16,10 @@ export interface TileData {
   url: string
 }
 
+// 底图服务器接入鉴权后，跨域请求必须显式带上 Cookie；
+// 服务端需回显具体来源并允许凭据（Access-Control-Allow-Credentials: true）。
 const fetchTile = (url: string, signal?: AbortSignal) =>
-  fetch(url, { mode: 'cors', signal, cache: 'no-cache' })
+  fetch(url, { mode: 'cors', credentials: 'include', signal, cache: 'no-cache' })
 
 const finishTile = (tile: TileData | null, usable: () => boolean) => {
   if (usable()) return tile

@@ -126,7 +126,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('底图瓦片来源', () => {
-  it('保留 URL、资源层级、扩展名、CORS 和调用方的信号', async () => {
+  it('保留 URL、资源层级、扩展名、CORS、凭据和调用方的信号', async () => {
     const { signal } = new AbortController()
     await expect(load('twt', undefined, index, signal)).resolves.toMatchObject({
       url,
@@ -136,12 +136,12 @@ describe('底图瓦片来源', () => {
     expect(fetchTile).toHaveBeenNthCalledWith(
       1,
       url,
-      expect.objectContaining({ mode: 'cors', signal }),
+      expect.objectContaining({ mode: 'cors', credentials: 'include', signal }),
     )
     expect(fetchTile).toHaveBeenNthCalledWith(
       2,
       `${base}/tiles_twt/13/1_0.webp`,
-      expect.objectContaining({ mode: 'cors', signal }),
+      expect.objectContaining({ mode: 'cors', credentials: 'include', signal }),
     )
   })
 
