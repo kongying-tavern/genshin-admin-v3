@@ -35,5 +35,14 @@
 | 旧库有瓦片，或仍由旧 SW 控制页面 | 切换控制器后，有效旧条目可在断网时迁移，成功落盘才移除。针对 `oss.` 主机的瓦片请求，新版 SW 的 `respondWith` 调用数为零。字体请求能命中原库。[现有 SW 字体测试](../../tests/worker/serviceWorkerFontCache.test.ts) |
 | 注入坏文件、HTML 错误页、取消请求或写盘失败 | 坏文件只回源一次。错误页和中断请求产生的有效缓存条目数为零。写盘失败的有效网络图片仍可绘制。 |
 | 清理一张底图，随后重新打开 | 清理完成后重建图层，该底图再次从网络读取。另一张底图仍能从 OPFS 命中。 |
+| 未登录，或瓦片请求返回 401 | 不挂载 Deck 画布，不发起瓦片请求；重新登录后重新挂载并正常取图。 |
 
 实施时用 Vitest 的存储替身覆盖命中、回源、取消和 SW 分流，再用真实浏览器覆盖文件写入、离线重读和旧缓存交接。
+
+## 三、接入底图服务器鉴权
+
+底图服务器开始校验会话后，瓦片请求与接口请求一样需要凭据。
+
+- `fetchTile` 固定携带 `credentials: 'include'`。跨域凭据要求服务端回显具体来源（不能是 `*`）并返回 `Access-Control-Allow-Credentials: true`，Cookie 还需落在应用可发送的域和 `SameSite` 配置上。
+- 瓦片返回 401 时不再解码错误页，改由 `tileAuth` 记录鉴权失效。应用层的 `useMapRenderGate` 据此卸载 Deck 场景；未登录同样不挂载，登录成功后门禁复位。[瓦片鉴权信号](../../src/packages/map/src/utils/tileAuth.ts) · [渲染门禁](../../src/hooks/useMapRenderGate.ts) · [首页挂载点](../../src/HomePage.vue)
+- OPFS 缓存仍在网络请求之前读取，但未登录或鉴权失效时 Deck 不挂载，缓存图片不会出现在没有凭据的会话里。

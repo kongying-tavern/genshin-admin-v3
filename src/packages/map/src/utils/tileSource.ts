@@ -1,3 +1,4 @@
+import { reportTileAuthLost } from './tileAuth'
 import { isCacheableTileResponse, openTileCache } from './tileCache'
 import { tileCacheAllowed, tileCacheEpoch } from './tileServiceWorker'
 import { normalizeTileBase, tileUrl } from './tileUrl'
@@ -86,6 +87,11 @@ export const createTileSource = (assetsBase: string) => {
 
       if (!active()) return null
       const response = await fetchTile(url, signal)
+      // 凭据失效时不再解码错误页，交由应用层停止渲染地图。
+      if (response.status === 401) {
+        reportTileAuthLost()
+        return null
+      }
       const blob = await response.blob()
       const tile = await decodeTile(url, blob, active)
       if (tile && cache && isCacheableTileResponse(response)) {

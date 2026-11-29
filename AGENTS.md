@@ -65,7 +65,7 @@
 | ---------- | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
 | 应用启动       | [src/main.ts](./src/main.ts)                                           | 创建 Pinia、安装插件、初始化用户/系统配置/存档、挂载应用；AI 桥接在此动态加载                   |
 | 根组件        | [src/App.vue](./src/App.vue)                                           | 路由出口、启动时处理邀请码 query                                            |
-| 主页面        | [src/HomePage.vue](./src/HomePage.vue)                                 | 地图、弹窗 Provider、窗口 Provider、侧边栏、点位弹窗/控制器、登录弹窗                   |
+| 主页面        | [src/HomePage.vue](./src/HomePage.vue)                                 | 地图、弹窗 Provider、窗口 Provider、侧边栏、点位弹窗/控制器、登录弹窗；未登录或底图返回 401 时不挂载 Deck 场景 |
 | 路由         | [src/router/index.ts](./src/router/index.ts)                           | 只有 `/:pathMatch(.*)` 兜底路由，**不要擅自拆分路由**                         |
 | 全局弹窗       | `src/components/AppDialog/`                                            | `GlobalDialogService` + `context` + Provider；队列/afterClosed 语义 |
 | 窗口系统       | `src/components/AppWindow/`                                            | 应用注入 `WindowContext`，地图宿主测量边界并注册 Teleport 挂点                    |

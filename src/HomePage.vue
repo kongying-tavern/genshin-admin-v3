@@ -27,7 +27,7 @@ import {
   windowWorkspaceKey,
 } from '@/components/AppWindow/hooks/windowWorkspace'
 import MapPointerCrosshair from '@/components/MapPointerCrosshair/MapPointerCrosshair.vue'
-import { useMapLayers, useTheme } from '@/hooks'
+import { useMapLayers, useMapRenderGate, useTheme } from '@/hooks'
 import { EaseoutInterpolator, GenshinMapDeck, GSZoomController } from '@/packages/map'
 import {
   mapAffixKey,
@@ -74,6 +74,12 @@ const mapDataStatus = computed(() => {
 
 // ================ 地图状态 ================
 const genshinDeck = shallowRef<GenshinMap | null>(null)
+// 底图鉴权失效或未登录时卸载 Deck，避免持续请求只返回 401 的瓦片
+const { renderable: mapRenderable } = useMapRenderGate()
+watch(mapRenderable, renderable => {
+  // Deck 卸载后不能再把已 finalize 的实例交给准星和右键菜单
+  if (!renderable) genshinDeck.value = null
+})
 const isPlacingMarker = ref(false)
 const areaTagEditorOrigin = shallowRef<DTO.Coordinate2D>()
 const canEditAreaTags =
@@ -255,6 +261,7 @@ onMounted(() => {
   <div ref="containerRef" class="w-full h-full overflow-hidden relative">
     <div class="map-workspace" :inert="isModal || undefined">
       <GenshinMapDeck
+        v-if="mapRenderable"
         v-model:canvas-ref="mapCanvasRef"
         v-model:view-state="viewState"
         :layers="layers"
@@ -280,6 +287,15 @@ onMounted(() => {
         @drag-end="(info, event) => MapSubject.dragEnd.next({ info, event })"
         @drag-start="(info, event) => MapSubject.dragStart.next({ info, event })"
       />
+
+      <div v-else class="map-placeholder" role="status">
+        <p>
+          {{ userStore.isLogin ? '底图鉴权已失效，地图已暂停渲染' : '登录后加载底图' }}
+        </p>
+        <el-button v-if="userStore.isLogin" size="small" @click="userStore.logout()">
+          重新登录
+        </el-button>
+      </div>
 
       <MapPointerCrosshair
         v-if="preferenceStore.showFullCrosshair && !isModal && genshinDeck"
@@ -354,5 +370,10 @@ onMounted(() => {
 
 .affix-layer {
   @apply absolute left-0 top-0 w-full h-full pointer-events-none;
+}
+
+.map-placeholder {
+  @apply absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm bg-black;
+  color: rgb(255 255 255 / 0.6);
 }
 </style>

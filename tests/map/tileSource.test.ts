@@ -145,6 +145,17 @@ describe('底图瓦片来源', () => {
     )
   })
 
+  it('瓦片返回 401 时上报鉴权失效，不解码也不写入缓存', async () => {
+    const { isTileAuthLost } = await import('@/packages/map/src/utils/tileAuth')
+    fetchTile.mockImplementation(async () => response('<html>401</html>', 'text/html', 401))
+
+    await expect(load('twt', undefined, index)).resolves.toBeNull()
+
+    expect(isTileAuthLost()).toBe(true)
+    expect(createBitmap).not.toHaveBeenCalled()
+    expect(beforeWrite).not.toHaveBeenCalled()
+  })
+
   it('重建图层后继续从 OPFS 读取原始图片，并独立解码位图', async () => {
     const first = await load('twt', undefined, index)
     fetchTile.mockRejectedValue(new Error('断网'))

@@ -178,6 +178,8 @@ await __MAP_AI__.events.waitFor({
 | `map.filter.get` | R | 读取基础/高级筛选 |
 | `map.filter.setBasic` | W | 设置地区、物品类型、物品 id、筛选模式 |
 
+> 地图画布（Deck 场景）只在登录成功且底图鉴权可用时挂载。未登录或底图返回 401 时画布被卸载，`map.state`、`map.setView` 与筛选命令仍可读写状态，但要看到绘制结果需先 `auth.login`。
+
 ### 4.8 `archive`
 
 | 命令 | 级别 | 说明 |
