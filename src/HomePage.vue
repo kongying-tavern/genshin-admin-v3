@@ -26,6 +26,7 @@ import {
   createWindowWorkspace,
   windowWorkspaceKey,
 } from '@/components/AppWindow/hooks/windowWorkspace'
+import MapDataCheckStatus from '@/components/MapDataCheckStatus.vue'
 import MapPointerCrosshair from '@/components/MapPointerCrosshair/MapPointerCrosshair.vue'
 import { useMapLayers, useMapRenderGate, useTheme } from '@/hooks'
 import { EaseoutInterpolator, GenshinMapDeck, GSZoomController } from '@/packages/map'
@@ -68,7 +69,6 @@ const mapDataStatus = computed(() => {
   if (markerStore.managerError || itemStore.managerError || entitySync.error)
     return '地图数据同步失败'
   if (!markerStore.syncState?.baseline || !itemStore.syncState?.baseline) return '正在加载地图数据'
-  if (markerStore.updateLoading || itemStore.updateLoading) return '正在核对地图数据'
   return ''
 })
 
@@ -329,6 +329,8 @@ onMounted(() => {
       <MapMarkerTweakController />
 
       <AppStateBar />
+      <AppDevInfo />
+      <AppSiderMenu />
       <div
         v-if="mapDataStatus"
         class="absolute top-3 left-1/2 -translate-x-1/2 rounded px-3 py-1 text-sm bg-[var(--el-bg-color-overlay)] text-[var(--el-text-color-regular)]"
@@ -336,8 +338,11 @@ onMounted(() => {
       >
         {{ mapDataStatus }}
       </div>
-      <AppDevInfo />
-      <AppSiderMenu />
+      <MapDataCheckStatus
+        v-else-if="userStore.isLogin"
+        :active="entitySync.reconciliationProgress.active"
+        :percentage="entitySync.reconciliationProgress.percentage"
+      />
       <AppWindowProvider />
     </div>
     <AppNoticeProvider />

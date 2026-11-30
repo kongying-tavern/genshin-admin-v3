@@ -1,4 +1,4 @@
-import type { ManagerProgressRange, ManagerTask } from '../hooks'
+import type { ManagerProgress, ManagerProgressRange, ManagerTask } from '../hooks'
 import type { MapEntitySync } from './index'
 import type { CommitInput, MapResource } from './model'
 import { formatByteSize } from '@/utils/formatByteSize'
@@ -33,7 +33,22 @@ export function useEntityManager(
   const message = ref('')
   const isActive = computed(() => Boolean(sync.scope) && sync.online)
   let active: Session
-  let queue: { session: Session; full?: boolean; job: Promise<void> } | undefined
+
+  const planCheck = (full: boolean) => {
+    const progress = shallowRef<ManagerProgress>()
+    const finish =
+      resource === 'markerLink'
+        ? undefined
+        : sync.trackReconciliation(() => progress.value?.percentage ?? 0)
+    return { full, progress, finish }
+  }
+
+  interface UpdateBatch {
+    session: Session
+    next?: ReturnType<typeof planCheck>
+    job: Promise<void>
+  }
+  let queue: UpdateBatch | undefined
 
   const fetchWithProgress = (full: boolean, task: ManagerTask) => {
     const session = active
@@ -80,29 +95,37 @@ export function useEntityManager(
     if (!sync.scope) return Promise.resolve()
     const expected = sync.current()
     if (queue?.session === expected) {
-      queue.full = isFull || queue.full === true
+      if (queue.next) queue.next.full ||= isFull
+      else queue.next = planCheck(isFull)
       return queue.job
     }
     updateLoading.value = true
-    const batch = {
+    const batch: UpdateBatch = {
       session: expected,
-      full: isFull as boolean | undefined,
+      next: planCheck(isFull),
       job: Promise.resolve(),
     }
     batch.job = (async () => {
-      while (batch.full !== undefined && sync.isCurrent(expected)) {
+      while (batch.next && sync.isCurrent(expected)) {
         await sync.enqueue(expected, async () => {
-          const full = batch.full
-          batch.full = undefined
-          if (full === undefined) return
+          const check = batch.next
+          batch.next = undefined
+          if (!check) return
           active = expected
-          message.value = full ? '正在全量核对' : '正在核对'
-          await manager.update({ isFull: full })
+          message.value = check.full ? '正在全量核对' : '正在核对'
+          try {
+            const job = manager.update({ isFull: check.full })
+            check.progress.value = manager.progress
+            await job
+          } finally {
+            check.finish?.()
+          }
         })
       }
     })()
       .catch(cause => sync.reportError(expected, cause))
       .finally(() => {
+        batch.next?.finish?.()
         if (queue !== batch) return
         queue = undefined
         updateLoading.value = false

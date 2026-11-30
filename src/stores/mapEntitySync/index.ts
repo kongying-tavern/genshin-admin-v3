@@ -7,6 +7,7 @@ import { useAccessStore } from '../access'
 import { useUserStore } from '../user'
 import { batchIds, planCommit } from './commit'
 import { mapResources } from './model'
+import { useReconciliationProgress } from './reconciliationProgress'
 
 const createProjection = (scope = '') => ({
   state: { scope, revision: 0, resources: {} } as ScopeState,
@@ -29,6 +30,7 @@ export const useMapEntitySync = defineStore('map-entity-sync', () => {
   const user = useUserStore()
   const access = useAccessStore()
   const projection = shallowRef(createProjection())
+  const reconciliation = useReconciliationProgress()
   const error = ref('')
   const online = useOnline()
   const scope = computed(() => {
@@ -125,6 +127,7 @@ export const useMapEntitySync = defineStore('map-entity-sync', () => {
     (key, _, onCleanup) => {
       session = key ? { scope: key, tail: Promise.resolve() } : undefined
       projection.value = createProjection(key)
+      reconciliation.reset()
       error.value = ''
       const expected = session
       if (!expected) return
@@ -215,6 +218,8 @@ export const useMapEntitySync = defineStore('map-entity-sync', () => {
   return {
     scope,
     projection,
+    reconciliationProgress: reconciliation.progress,
+    trackReconciliation: reconciliation.track,
     online,
     error,
     current,
