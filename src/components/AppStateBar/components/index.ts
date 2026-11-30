@@ -1,4 +1,5 @@
 export { default as PaintMarkerLink } from './PaintMarkerLink.vue'
+export { default as SwitchFullscreen } from './SwitchFullscreen.vue'
 export { default as SwitchMarkerPopover } from './SwitchMarkerPopover.vue'
 export { default as SwitchOverlay } from './SwitchOverlay.vue'
 export { default as ViewState } from './ViewState.vue'

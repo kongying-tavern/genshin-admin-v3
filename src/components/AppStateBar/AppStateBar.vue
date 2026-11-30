@@ -2,6 +2,7 @@
 import { useAccessStore } from '@/stores'
 import {
   PaintMarkerLink,
+  SwitchFullscreen,
   SwitchMarkerPopover,
   SwitchOverlay,
   ViewState,
@@ -41,6 +42,7 @@ useEventListener('click', checkTooltip)
       <SwitchMarkerPopover />
       <SwitchOverlay />
       <WebSocketStatus />
+      <SwitchFullscreen />
       <ViewState />
     </div>
 
@@ -72,8 +74,8 @@ useEventListener('click', checkTooltip)
 <style scoped>
 .map-state-bar {
   position: absolute;
-  bottom: 4px;
-  right: 4px;
+  bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  right: calc(4px + env(safe-area-inset-right, 0px));
   z-index: 9;
   background-clip: content-box;
   pointer-events: none;
