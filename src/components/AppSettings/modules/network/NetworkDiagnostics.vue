@@ -31,12 +31,11 @@ interface Summary {
   success?: RttMeasurement
 }
 
-const PAGE_SIZE = 20
+const HISTORY_LIMIT = 100
 const socketStore = useSocketStore()
 const accountId = computed(() => socketStore.context.accountId)
 const pageId = computed(() => socketStore.context.id)
 const expanded = ref(false)
-const limit = ref(PAGE_SIZE)
 const failedRead = ref(false)
 const summary = shallowRef<Summary>()
 const records = shallowRef<DiagnosticRecord[]>([])
@@ -72,7 +71,6 @@ watch(
 watch(
   [accountId, expanded],
   () => {
-    limit.value = PAGE_SIZE
     selected.value = undefined
     selectedId.value = undefined
     records.value = []
@@ -100,9 +98,9 @@ watch([summary, expanded], ([value, open]) => {
   if (record) select(record)
 })
 
-watch([accountId, expanded, limit], ([id, open, count], _, onCleanup) => {
+watch([accountId, expanded], ([id, open], _, onCleanup) => {
   if (!id || !open) return
-  const subscription = liveQuery(() => recentDiagnostics(id, count + 1)).subscribe({
+  const subscription = liveQuery(() => recentDiagnostics(id, HISTORY_LIMIT)).subscribe({
     next: value => (records.value = value),
     error: onReadError,
   })
@@ -120,13 +118,7 @@ watch([accountId, selectedId], ([account, id], _, onCleanup) => {
   onCleanup(() => subscription.unsubscribe())
 })
 
-const groups = computed(() => {
-  const result = groupDiagnostics(records.value.slice(0, limit.value))
-  const record = selected.value
-  if (record && !result.some(group => group.ids.includes(record.id)))
-    result.push({ record, ids: [record.id] })
-  return result
-})
+const groups = computed(() => groupDiagnostics(records.value))
 
 const networkStatus = computed(() => {
   const { attachment, status, reason } = socketStore.context
@@ -159,12 +151,18 @@ const latency = computed(() => {
 })
 
 const latestIssue = computed(() => summary.value?.issue)
+const formatIssue = (record: DiagnosticRecord) =>
+  record.firstIssue
+    ? [stepLabel(record.firstIssue), issuePageLabel(record, pageId.value)]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+
 const issueText = computed(() => {
   const record = latestIssue.value
   if (!record?.firstIssue) return ''
   return [
-    stepLabel(record.firstIssue),
-    issuePageLabel(record, pageId.value),
+    formatIssue(record),
     record.recoveryAt === undefined
       ? undefined
       : `恢复于 ${formatDiagnosticTime(record.recoveryAt)}`,
@@ -225,7 +223,7 @@ const intervalNote = `每轮间隔 ${RTT.INTERVAL / 1000} 秒 · 回复限时 ${
 
           <section class="diagnostic-history" aria-label="最近往来">
             <h3>最近往来</h3>
-            <ol class="diagnostic-history-list" role="list">
+            <ol class="diagnostic-history-list" role="list" tabindex="0">
               <li
                 v-for="group in groups"
                 :key="selectedId && group.ids.includes(selectedId) ? selectedId : group.record.id"
@@ -237,7 +235,9 @@ const intervalNote = `每轮间隔 ${RTT.INTERVAL / 1000} 秒 · 回复限时 ${
                   @click="selectFromHistory(group.record, $event)"
                 >
                   <span class="diagnostic-history-heading">
-                    <strong>{{ recordLabel(group.record) }}</strong>
+                    <strong :title="recordLabel(group.record)">{{
+                      recordLabel(group.record)
+                    }}</strong>
                     <span class="diagnostic-result" :data-tone="recordStatus(group.record).tone">{{
                       recordStatus(group.record).label
                     }}</span>
@@ -251,23 +251,16 @@ const intervalNote = `每轮间隔 ${RTT.INTERVAL / 1000} 秒 · 回复限时 ${
                       formatMilliseconds(group.record.measurement.roundTripMs)
                     }}</span>
                   </span>
-                  <span v-if="group.record.firstIssue" class="diagnostic-history-meta">
-                    {{ stepLabel(group.record.firstIssue) }}
-                    <span v-if="issuePageLabel(group.record, pageId)">
-                      · {{ issuePageLabel(group.record, pageId) }}</span
-                    >
+                  <span
+                    v-if="group.record.firstIssue"
+                    class="diagnostic-history-meta diagnostic-history-issue"
+                    :title="formatIssue(group.record)"
+                  >
+                    {{ formatIssue(group.record) }}
                   </span>
                 </button>
               </li>
             </ol>
-            <button
-              v-if="records.length > limit"
-              type="button"
-              class="diagnostic-more"
-              @click="limit += PAGE_SIZE"
-            >
-              查看更早记录
-            </button>
           </section>
         </div>
         <p v-else-if="expanded" class="diagnostic-empty">
@@ -397,18 +390,37 @@ const intervalNote = `每轮间隔 ${RTT.INTERVAL / 1000} 秒 · 回复限时 ${
 }
 
 .diagnostic-history-list {
+  --history-row-size: 4.5rem;
+  --history-row-gap: 4px;
+  --history-padding: 4px;
   display: grid;
-  gap: 3px;
+  grid-auto-rows: var(--history-row-size);
+  gap: var(--history-row-gap);
+  box-sizing: border-box;
+  max-block-size: calc(
+    4 * var(--history-row-size) + 3 * var(--history-row-gap) + 2 * var(--history-padding)
+  );
+  overflow-y: auto;
   margin: 0;
-  padding: 4px;
+  padding: var(--history-padding);
+  scroll-padding-block: var(--history-padding);
+  scroll-snap-type: y mandatory;
+  scrollbar-gutter: stable;
   list-style: none;
+}
+
+.diagnostic-history-list li {
+  min-width: 0;
+  scroll-snap-align: start;
 }
 
 .diagnostic-history-button {
   display: grid;
-  gap: 3px;
+  align-content: center;
+  gap: 2px;
   width: 100%;
-  padding: 6px 7px;
+  height: 100%;
+  padding: 4px 7px;
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--el-text-color-primary);
@@ -425,7 +437,7 @@ const intervalNote = `每轮间隔 ${RTT.INTERVAL / 1000} 秒 · 回复限时 ${
 }
 
 .diagnostic-history-button:focus-visible,
-.diagnostic-more:focus-visible {
+.diagnostic-history-list:focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: -2px;
 }
@@ -437,9 +449,11 @@ const intervalNote = `每轮间隔 ${RTT.INTERVAL / 1000} 秒 · 回复限时 ${
   align-items: baseline;
   gap: 2px 6px;
   font-size: 12px;
+  line-height: 0.875rem;
 }
 
 .diagnostic-history-heading {
+  flex-wrap: nowrap;
   justify-content: space-between;
 }
 
@@ -453,16 +467,19 @@ const intervalNote = `每轮间隔 ${RTT.INTERVAL / 1000} 秒 · 回复限时 ${
   font-variant-numeric: tabular-nums;
 }
 
-.diagnostic-more {
-  width: 100%;
-  padding: 7px 4px;
-  border-top: 1px solid var(--el-border-color-lighter);
-  color: var(--el-color-primary);
-  font-size: 12px;
+.diagnostic-history-issue {
+  display: block;
 }
 
-.diagnostic-more:hover {
-  background: var(--el-fill-color-light);
+.diagnostic-history-heading strong,
+.diagnostic-history-issue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagnostic-result {
+  flex-shrink: 0;
 }
 
 .diagnostic-empty {
