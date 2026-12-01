@@ -82,6 +82,23 @@ describe('oauth 请求构造', () => {
     expect(headerOf(lastRequest().init, 'Authorization')).toBe(buildBasic())
   })
 
+  it('login 在 HTTP 请求失败时返回服务端给出的错误原因', async () => {
+    http.respond = () =>
+      jsonResponse({ error: 'invalid_grant', error_description: 'Bad credentials' }, 400)
+
+    await expect(
+      oauth.oauth.token({ grant_type: 'password', username: 'someone', password: 'pwd' }),
+    ).rejects.toThrow('Bad credentials')
+  })
+
+  it('login 的错误响应没有 JSON 时使用 HTTP 状态码', async () => {
+    http.respond = () => new Response('Service unavailable', { status: 503 })
+
+    await expect(
+      oauth.oauth.token({ grant_type: 'password', username: 'someone', password: 'pwd' }),
+    ).rejects.toThrow('请求失败（HTTP 503）')
+  })
+
   it('refresh 以 query 传参而非表单体', async () => {
     await oauth.oauth.refresh({ grant_type: 'refresh_token', refresh_token: 'rt-1' })
 

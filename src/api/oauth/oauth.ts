@@ -3,6 +3,13 @@ import fetchAdapter from 'alova/fetch'
 import VueHook from 'alova/vue'
 import { useUserStore } from '@/stores'
 
+interface OAuthResponseError {
+  error?: boolean | string
+  message?: unknown
+  error_description?: unknown
+  errorData?: unknown
+}
+
 /**
  * OAuth 专用的 alova 实例。
  *
@@ -18,47 +25,29 @@ const oauthInstance = createAlova({
   cacheFor: null,
   requestAdapter: fetchAdapter(),
 
-  responded: async response => {
-    const { status } = response
+  responded: async (response, method) => {
+    const { status, statusText } = response
 
-    const errorMessage = (error: {
-      message?: string
-      error_description?: string
-      errorData?: unknown
-      statusText: string
-    }): string => {
-      const { message, error_description, errorData, statusText } = error
-      return (
-        message
-        ?? error_description
-        ?? (typeof errorData === 'string' ? errorData : undefined)
-        ?? statusText
-      )
-    }
+    const errorMessage = (error?: OAuthResponseError | null) =>
+      [error?.message, error?.error_description, error?.errorData, statusText].find(
+        (value): value is string => typeof value === 'string' && value.trim().length > 0,
+      ) ?? `请求失败（HTTP ${status}）`
 
     if (status < 200 || status >= 400) {
       // 401/403 视为会话失效，触发登出（若已登录）
       if (status === 401 || status === 403) useUserStore().logout()
 
-      throw new Error(errorMessage({ statusText: response.statusText }))
+      const isPasswordLogin =
+        method.data instanceof FormData && method.data.get('grant_type') === 'password'
+      const data = isPasswordLogin
+        ? ((await response.json().catch(() => null)) as OAuthResponseError | null)
+        : undefined
+      throw new Error(errorMessage(data))
     }
 
-    const data = (await response.json()) as {
-      error?: boolean
-      message?: string
-      error_description?: string
-      errorData?: unknown
-    }
+    const data = (await response.json()) as OAuthResponseError
 
-    if (data.error)
-      throw new Error(
-        errorMessage({
-          message: data.message,
-          error_description: data.error_description,
-          errorData: data.errorData,
-          statusText: response.statusText,
-        }),
-      )
+    if (data.error) throw new Error(errorMessage(data))
 
     return data as unknown
   },

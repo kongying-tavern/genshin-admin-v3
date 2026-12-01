@@ -1,6 +1,5 @@
 import type { ElFormType } from '@/shared'
 import type { ItemFormRules } from '@/utils'
-import { ElMessage } from 'element-plus'
 import { useFetchHook } from '@/hooks'
 import { useUserStore } from '@/stores'
 import { useValidateStatus } from './useValidateStatus'
@@ -10,6 +9,7 @@ export const useLoginForm = () => {
   const userStore = useUserStore()
 
   const formRef = ref<ElFormType | null>(null)
+  const loginError = ref('')
 
   const loginForm = ref<OauthAPI.SysTokenVO>({
     grant_type: 'password',
@@ -50,6 +50,7 @@ export const useLoginForm = () => {
   })
 
   const login = async () => {
+    loginError.value = ''
     try {
       await formRef.value?.validate()
       await submit()
@@ -58,34 +59,16 @@ export const useLoginForm = () => {
     }
   }
 
-  onSuccess(auth => {
-    ElMessage({
-      type: auth?.message ? 'warning' : 'success',
-      message: auth?.message || '登录成功',
-      duration: 5000,
-    })
-  })
-
   onError(err => {
-    // 报错信息优化
-    switch (err.message) {
-      // 账号或密码错误
-      case 'Bad credentials':
-        err.message = '账号或密码错误'
-        break
-      // 其他错误
-      default:
-        break
-    }
-    ElMessage.error({
-      message: err.message,
-    })
+    if (err.message === 'Bad credentials') err.message = '账号或密码错误'
+    loginError.value = err.message.trim() || '登录失败，请重试'
   })
 
   return {
     formRef,
     rules,
     loginForm,
+    loginError,
     isValid,
     handleValidate,
     login,

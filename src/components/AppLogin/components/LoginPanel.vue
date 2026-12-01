@@ -17,8 +17,18 @@ const isRegister = defineModel<boolean>('isRegister', {
 
 const title = import.meta.env.VITE_TITLE
 
-const { formRef, isValid, rules, loginForm, loading, login, onSuccess, onError, handleValidate } =
-  useLoginForm()
+const {
+  formRef,
+  isValid,
+  rules,
+  loginForm,
+  loginError,
+  loading,
+  login,
+  onSuccess,
+  onError,
+  handleValidate,
+} = useLoginForm()
 
 onSuccess(() => {
   emits('close')
@@ -135,6 +145,13 @@ const trigger = async () => {
             登录 {{ count > 0 ? `(${count})` : '' }}
           </el-button>
         </div>
+        <p
+          v-if="loginError"
+          role="alert"
+          class="mt-2 break-words text-sm text-[var(--el-color-danger)]"
+        >
+          {{ loginError }}
+        </p>
       </el-form>
 
       <el-divider style="margin: 24px 0 16px" />
