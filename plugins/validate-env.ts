@@ -7,6 +7,14 @@ import { Ajv } from 'ajv'
 import { loadEnv } from 'vite'
 import { normalizeBridgeMode } from '../src/ai/normalizeMode.ts'
 
+export const appEnvDefaults = {
+  VITE_TITLE: '空荧酒馆后厨',
+  VITE_BANNER_IMAGE: 'https://tiles.yuanshen.site/d/res/nmcard/UI_NameCardPic_0_P.png',
+  VITE_DOCUMENT_URL: 'https://yuanshen.site/dash-guide/v3',
+  VITE_ASSETS_BASE: 'https://assets.yuanshen.site',
+  VITE_CONFIG_ARCHIVE: 'https://assets.yuanshen.site/system.json.bz2',
+}
+
 const requiredKeys = [
   'VITE_API_BASE',
   'VITE_WS_BASE',
@@ -144,17 +152,21 @@ const readEnvFile = (envDir: string, file: string) => {
 }
 
 export const loadValidatedEnv = ({ command, mode }: ConfigEnv, envDir: string) => {
-  const env = loadEnv(mode, envDir, ['VITE_', 'TILE_PROXY_COOKIE'])
+  const env: Record<string, string> = {
+    ...appEnvDefaults,
+    ...loadEnv(mode, envDir, ['VITE_', 'TILE_PROXY_COOKIE']),
+  }
+  const template = mode === 'production' ? '.env.production.example' : '.env.development.example'
   const envFile = `.env.${mode}.local`
   const localEnv = readEnvFile(envDir, envFile)
   if (!localEnv) {
-    throw new Error(`[环境变量] 缺少 ${envFile}。请参考 .env.example 配置对应环境。`)
+    throw new Error(`[环境变量] 缺少 ${envFile}。请参考 ${template} 配置对应环境。`)
   }
 
   for (const file of ['.env', '.env.local', `.env.${mode}`]) {
     const values = readEnvFile(envDir, file)
     if (values) {
-      assertEnv(validateKnownKeys, values, `请参考 .env.example 修正 ${file}。`)
+      assertEnv(validateKnownKeys, values, `请参考 ${template} 修正 ${file}。`)
     }
   }
 
@@ -162,7 +174,7 @@ export const loadValidatedEnv = ({ command, mode }: ConfigEnv, envDir: string) =
   const usesProxy = command === 'serve' && isRootRelativePath(env.VITE_API_BASE ?? '')
   const validateKeys = isTest ? validateTestEnv : usesProxy ? validateProxyEnv : validateRequiredEnv
 
-  assertEnv(validateKeys, localEnv, `请参考 .env.example 修正 ${envFile}。`)
+  assertEnv(validateKeys, localEnv, `请参考 ${template} 修正 ${envFile}。`)
 
   const message = `${envFile} 加载后的环境变量有误。请检查配置、变量引用和进程环境。`
   assertEnv(validateKeys, env, message)

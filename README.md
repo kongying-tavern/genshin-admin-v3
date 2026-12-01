@@ -61,9 +61,20 @@
 
 ## 开发手册
 
-### 环境变量校验
+### 环境变量配置
 
-从模板复制并填写对应的 `.env.<mode>.local` 文件。`dev`、`preview` 和 `build` 会自动校验，也可以单独运行以下命令。 [环境变量模板](./.env.example)
+| 用途 | 本地配置文件 | 模板 |
+| --- | --- | --- |
+| 本地开发 | `.env.development.local` | [开发模板](./.env.development.example) |
+| 生产构建 | `.env.production.local` | [生产模板](./.env.production.example) |
+| Stage 构建和预览 | `.env.stage.local` | [开发模板](./.env.development.example) |
+| 接口集成测试 | `.env.test.local` | [开发模板](./.env.development.example) |
+
+生产构建只需填写 API 地址、WebSocket 地址和 API 前置账号、口令。应用标题、路由、资源服务器和配置归档等使用项目默认值。生产 API 地址使用同源路径时，由部署服务器转发请求。
+
+开发和预览服务使用同源 API 路径时，需设置 `VITE_API_PROXY_TARGET`。接口集成测试需使用绝对 API 地址，并填写 `VITE_TEST_USERNAME` 和 `VITE_TEST_PASSWORD`。
+
+`dev`、`preview` 和 `build` 启动时会校验当前模式的配置，也可以单独运行以下命令。
 
 ```bash
 pnpm check:env

@@ -11,11 +11,14 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { areaTagEditor } from './plugins/area-tag-editor.ts'
 import { injectAssetsManifest, postcssPlugins } from './plugins/index.ts'
-import { loadValidatedEnv } from './plugins/validate-env.ts'
+import { appEnvDefaults, loadValidatedEnv } from './plugins/validate-env.ts'
 
 export default defineConfig(async configEnv => {
   const envDir = import.meta.dirname
   const ENV = loadValidatedEnv(configEnv, envDir)
+  const appEnvDefines = Object.fromEntries(
+    Object.keys(appEnvDefaults).map(key => [`import.meta.env.${key}`, JSON.stringify(ENV[key])]),
+  )
   const git = simpleGit()
 
   const proxy: Record<string, ProxyOptions> = ENV.VITE_API_PROXY_TARGET
@@ -133,6 +136,8 @@ export default defineConfig(async configEnv => {
   return {
     envDir,
     define: {
+      ...appEnvDefines,
+
       // el-tree-select 内部的 option 组件依赖选项式 API 的 extends 继承 ElOption 的 render，
       // 关闭后会出现 "Component is missing template or render function" 警告且树节点渲染为空白，故必须开启
       __VUE_OPTIONS_API__: true,

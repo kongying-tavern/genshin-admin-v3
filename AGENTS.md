@@ -53,8 +53,8 @@
 
 ### 环境变量
 
-- 仓库只提交模板 `.env.example`，不再提交 `.env` / `.env.<环境>` 实体配置。
-- 所有配置由 `.env.<环境>.local` 提供，例如 `.env.development.local`、`.env.test.local`、`.env.production.local`；按 `.env.example` 复制后填写，**不要提交**。
+- 开发、Stage 和接口集成测试使用 [开发模板](./.env.development.example)，分别复制为 `.env.development.local`、`.env.stage.local`、`.env.test.local`。
+- 生产构建使用 [生产模板](./.env.production.example)，复制为 `.env.production.local` 后填写四项必填配置。实际环境配置文件**不要提交**。
 - 后端前置账号、接口地址、WebSocket 地址等敏感值不要写入源码、测试快照或文档。
 
 ***

@@ -1,8 +1,9 @@
-import { mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseEnv } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadValidatedEnv } from '../../plugins/validate-env'
+import { appEnvDefaults, loadValidatedEnv } from '../../plugins/validate-env'
 
 const build = { mode: 'env-check', command: 'build' } as const
 const serve = { ...build, command: 'serve' } as const
@@ -42,7 +43,46 @@ describe('Vite 环境变量校验', () => {
   it('即使公共文件配置齐全，也要求当前模式的本地文件', () => {
     writeEnv('.env.local', requiredEnv)
 
-    expect(() => loadValidatedEnv(build, envDir)).toThrow(`缺少 ${envFile}`)
+    expect(() => loadValidatedEnv(build, envDir)).toThrow(
+      `缺少 ${envFile}。请参考 .env.development.example`,
+    )
+  })
+
+  it('生产模板只列出必须填写的配置，并采用应用默认值', () => {
+    const file = '.env.production.local'
+    const production = { ...build, mode: 'production' }
+    const template = parseEnv(
+      readFileSync(join(import.meta.dirname, '../../.env.production.example'), 'utf8'),
+    )
+
+    const placeholders = Object.fromEntries(Object.keys(requiredEnv).map(key => [key, '']))
+    expect(template).toEqual(placeholders)
+    writeEnv(file, placeholders)
+    expect(() => loadValidatedEnv(production, envDir)).toThrow(
+      `请参考 .env.production.example 修正 ${file}`,
+    )
+
+    writeEnv(file, requiredEnv)
+    expect(loadValidatedEnv(production, envDir)).toMatchObject({
+      ...appEnvDefaults,
+      ...requiredEnv,
+    })
+  })
+
+  it('开发模板支持同源 API 反代', () => {
+    const development = { ...serve, mode: 'development' }
+    const template = parseEnv(
+      readFileSync(join(import.meta.dirname, '../../.env.development.example'), 'utf8'),
+    )
+    const env = {
+      ...template,
+      ...requiredEnv,
+      VITE_API_BASE: '/api-dev',
+      VITE_API_PROXY_TARGET: requiredEnv.VITE_API_BASE,
+    }
+
+    writeEnv('.env.development.local', env)
+    expect(loadValidatedEnv(development, envDir)).toMatchObject(env)
   })
 
   it('列出本地文件缺失和空白的必填项', () => {
@@ -128,6 +168,7 @@ describe('Vite 环境变量校验', () => {
 
   it('接受既有地址格式、枚举、桥接别名和归档列表', () => {
     const sharedEnv = {
+      VITE_TITLE: '环境变量测试',
       VITE_DOCUMENT_URL: 'https://docs.example.test/dash',
       VITE_ASSETS_BASE: 'https://assets.example.test',
       VITE_BANNER_IMAGE: 'https://assets.example.test/banner.png',

@@ -49,11 +49,12 @@ debug.log
 *.njsproj
 *.sln
 
-# 环境变量：只提交 .env.example 模板，其余一律本地保留，禁止入库
+# 环境变量只提交开发和生产模板，实际配置在本地保留
 # 包括 .env、.env.<环境> 与 .env.<环境>.local；
 # parity 测试读取的 .env.development.local / .env.development.rust.local 同受此规则覆盖
 .env*
-!.env.example
+!/.env.development.example
+!/.env.production.example
 
 # mock
 .mock
