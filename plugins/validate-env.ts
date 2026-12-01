@@ -68,6 +68,7 @@ const properties = {
   VITE_DEVELOPMENT_MODE: { ...text, enum: ['default', 'offline'] },
   VITE_WS_BASE: { ...text, format: 'socket-url' },
   VITE_ASSETS_BASE: httpUrl,
+  TILE_PROXY_COOKIE: text,
   VITE_CONFIG_ARCHIVE: httpUrl,
   VITE_API_AUTH_USERNAME: text,
   VITE_API_AUTH_PASSWORD: text,
@@ -143,7 +144,7 @@ const readEnvFile = (envDir: string, file: string) => {
 }
 
 export const loadValidatedEnv = ({ command, mode }: ConfigEnv, envDir: string) => {
-  const env = loadEnv(mode, envDir)
+  const env = loadEnv(mode, envDir, ['VITE_', 'TILE_PROXY_COOKIE'])
   const envFile = `.env.${mode}.local`
   const localEnv = readEnvFile(envDir, envFile)
   if (!localEnv) {

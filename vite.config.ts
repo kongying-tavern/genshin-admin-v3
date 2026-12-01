@@ -28,6 +28,40 @@ export default defineConfig(async configEnv => {
       }
     : {}
 
+  const tileProxyBase =
+    configEnv.command === 'serve' && !configEnv.isPreview && ENV.VITE_ASSETS_BASE
+      ? '/__tile_proxy'
+      : ''
+  const tileProxy: Record<string, ProxyOptions> = {}
+  if (tileProxyBase) {
+    const upstream = new URL(ENV.VITE_ASSETS_BASE)
+    const tileCookie = ENV.TILE_PROXY_COOKIE?.trim()
+    tileProxy[
+      `^${tileProxyBase}/tiles_[^/?]+/-?\\d+/-?\\d+_-?\\d+\\.[a-zA-Z0-9][\\w.-]*(?:\\?|$)`
+    ] = {
+      target: upstream.origin + upstream.pathname,
+      changeOrigin: true,
+      rewrite: requestPath => requestPath.slice(tileProxyBase.length),
+      headers: tileCookie ? { cookie: tileCookie } : undefined,
+      bypass(req) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return false
+        if (!tileCookie) return
+
+        // 服务端配置的 Cookie 只用于本机访问，防止其他来源借用该凭据。
+        const { host = '', origin, 'sec-fetch-site': site } = req.headers
+        const address = req.socket.remoteAddress
+        if (
+          (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1')
+          || !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host)
+          || (origin && origin !== `http://${host}` && origin !== `https://${host}`)
+          || (site && site !== 'same-origin' && site !== 'none')
+        ) {
+          return false
+        }
+      },
+    }
+  }
+
   const plugins: Plugin[] = [
     areaTagEditor(),
     injectAssetsManifest(),
@@ -113,13 +147,14 @@ export default defineConfig(async configEnv => {
       'import.meta.env.APP_BUILD_ID': JSON.stringify(BUILD_ID),
       'import.meta.env.APP_BRANCH': JSON.stringify(COMMIT_BRANCH),
       'import.meta.env.APP_COMMIT_HASH': JSON.stringify(COMMIT_HASH),
+      'import.meta.env.TILE_PROXY_BASE': JSON.stringify(tileProxyBase),
     },
 
     server: {
       host: '0.0.0.0',
       port: 9000,
       cors: true,
-      proxy,
+      proxy: { ...tileProxy, ...proxy },
     },
 
     preview: {

@@ -38,6 +38,9 @@ interface ImportMetaEnv {
   /** 资源服务器地址 */
   readonly VITE_ASSETS_BASE: string
 
+  /** 本地开发服务器的同源瓦片代理路径 */
+  readonly TILE_PROXY_BASE?: string
+
   /** @dev 网络模式 */
   readonly VITE_DEVELOPMENT_MODE: 'default' | 'offline'
 

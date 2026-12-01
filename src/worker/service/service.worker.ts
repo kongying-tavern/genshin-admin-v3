@@ -2,7 +2,7 @@ import {
   TILE_BYPASS_ACK,
   TILE_BYPASS_PROBE,
 } from '@/packages/map/src/utils/tileServiceWorkerProtocol'
-import { isTileUrl, normalizeTileBase, parseTileUrl } from '@/packages/map/src/utils/tileUrl'
+import { normalizeTileBase, parseTileUrl } from '@/packages/map/src/utils/tileUrl'
 import { logStaticResource } from './utils/service-worker-logger'
 import { isStaticCacheClearRequest } from './utils/static-cache-clear-protocol'
 import type { StaticCacheClearResult } from './utils/static-cache-clear-protocol'
@@ -19,6 +19,9 @@ declare const globalThis: ServiceWorkerGlobalScope
 const { origin, pathname: scope } = new URL(globalThis.registration.scope)
 const tileBase = import.meta.env.VITE_ASSETS_BASE
   ? normalizeTileBase(import.meta.env.VITE_ASSETS_BASE)
+  : undefined
+const tileProxyBase = import.meta.env.TILE_PROXY_BASE
+  ? normalizeTileBase(import.meta.env.TILE_PROXY_BASE, origin)
   : undefined
 const apiBase = resolveStaticApiBase(import.meta.env.VITE_API_BASE, origin)
 const storage = globalThis.caches
@@ -80,7 +83,8 @@ globalThis.addEventListener('fetch', event => {
   const { request, clientId } = event
   const url = new URL(request.url)
   // 地图包接管底图瓦片和旧缓存迁移。
-  if (tileBase && isTileUrl(url, tileBase)) return
+  const tile = parseTileUrl(url)
+  if (tile && (tile.base === tileBase || tile.base === tileProxyBase)) return
 
   const resource = classifyStaticRequest(request, url, origin, apiBase)
   if (!resource) return

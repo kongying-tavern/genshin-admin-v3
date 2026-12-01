@@ -73,6 +73,12 @@ pnpm check:env --mode stage --command preview
 
 `check:env` 默认按开发服务校验 `development`，`--command build` 默认使用 `production`。`--mode` 可覆盖模式。检查覆盖未知键、必填项以及 Vite 加载后的值格式，失败时退出码为 `1`。
 
+### 本地瓦片代理
+
+`pnpm dev` 会把同源的 `/__tile_proxy/tiles_…` 请求转发到 `VITE_ASSETS_BASE`，浏览器可直接读取响应。默认转发浏览器随请求发送的 Cookie。
+
+如果瓦片鉴权 Cookie 只保存在远端域名下，把有效瓦片请求的 `Cookie` 请求头值填入 `.env.development.local` 的 `TILE_PROXY_COOKIE`。重启 `pnpm dev`，通过 `localhost:9000` 或 `127.0.0.1:9000` 访问开发服务器。Cookie 过期后需要更新该值。
+
 ### 标签页恢复后重新加载
 
 `pnpm dev` 使用 Vite 热更新。浏览器冻结后台标签页时，热更新连接可能断开。连接恢复后 Vite 会刷新整页，控制台可看到 `[vite] server connection lost`。

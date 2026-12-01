@@ -156,6 +156,19 @@ describe('底图瓦片来源', () => {
     expect(beforeWrite).not.toHaveBeenCalled()
   })
 
+  it('使用同源代理回源时沿用资源服务器的缓存标识', async () => {
+    const proxiedLoad = makeSource(base, '/__tile_proxy')
+
+    await expect(proxiedLoad('twt', undefined, index)).resolves.toMatchObject({ url })
+    expect(fetchTile).toHaveBeenCalledWith(
+      '/__tile_proxy/tiles_twt/10/-1_2.png',
+      expect.objectContaining({ credentials: 'include' }),
+    )
+
+    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url })
+    expect(fetchTile).toHaveBeenCalledOnce()
+  })
+
   it('重建图层后继续从 OPFS 读取原始图片，并独立解码位图', async () => {
     const first = await load('twt', undefined, index)
     fetchTile.mockRejectedValue(new Error('断网'))

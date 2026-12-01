@@ -17,8 +17,7 @@ export interface TileData {
   url: string
 }
 
-// 底图服务器接入鉴权后，跨域请求必须显式带上 Cookie；
-// 服务端需回显具体来源并允许凭据（Access-Control-Allow-Credentials: true）。
+// 底图服务器通过 Cookie 鉴权，开发服务器使用同源代理转发请求。
 const fetchTile = (url: string, signal?: AbortSignal) =>
   fetch(url, { mode: 'cors', credentials: 'include', signal, cache: 'no-cache' })
 
@@ -38,7 +37,7 @@ const decodeTile = async (url: string, blob: Blob, active: () => boolean) => {
   }
 }
 
-export const createTileSource = (assetsBase: string) => {
+export const createTileSource = (assetsBase: string, proxyBase?: string) => {
   const trailingSlashes = assetsBase?.trim().split(/[?#]/, 1)[0].match(/\/+$/)?.[0]
   let base: string | undefined
 
@@ -86,7 +85,8 @@ export const createTileSource = (assetsBase: string) => {
       }
 
       if (!active()) return null
-      const response = await fetchTile(url, signal)
+      const requestUrl = proxyBase ? tileUrl(proxyBase, code, level, x, y, fileExtension) : url
+      const response = await fetchTile(requestUrl, signal)
       // 凭据失效时不再解码错误页，交由应用层停止渲染地图。
       if (response.status === 401) {
         reportTileAuthLost()
@@ -104,4 +104,7 @@ export const createTileSource = (assetsBase: string) => {
   }
 }
 
-export const loadTile = createTileSource(import.meta.env.VITE_ASSETS_BASE)
+export const loadTile = createTileSource(
+  import.meta.env.VITE_ASSETS_BASE,
+  import.meta.env.TILE_PROXY_BASE,
+)
