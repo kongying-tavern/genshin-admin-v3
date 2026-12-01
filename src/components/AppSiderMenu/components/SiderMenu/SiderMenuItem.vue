@@ -2,11 +2,16 @@
 import { Grid } from '@element-plus/icons-vue'
 import { contentRefKey, tabNameRefKey } from '.'
 
-const props = defineProps<{
-  label?: string
-  name?: string
-  icon?: Component
-}>()
+const props = withDefaults(
+  defineProps<{
+    label?: string
+    name?: string
+    icon?: Component
+    pressed?: boolean
+    description?: string
+  }>(),
+  { pressed: undefined },
+)
 
 const emits = defineEmits<{
   (e: 'click', v: MouseEvent): void
@@ -15,7 +20,7 @@ const emits = defineEmits<{
 const contentRef = inject(contentRefKey, ref())
 const tabNameRef = inject(tabNameRefKey, ref())
 
-const actived = computed(() => tabNameRef.value === props.name)
+const pressed = computed(() => (props.name ? tabNameRef.value === props.name : props.pressed))
 
 const activeTab = (ev: MouseEvent) => {
   emits('click', ev)
@@ -27,10 +32,17 @@ const activeTab = (ev: MouseEvent) => {
 <template>
   <div
     class="sider-menu-tab"
-    :class="{ actived, 'has-action': $slots.action }"
+    :class="{ 'is-pressed': pressed, 'has-badge': $slots.badge }"
     :data-tab-label="label"
   >
-    <button class="sider-menu-tab-hit" type="button" :aria-label="label" @click="activeTab">
+    <button
+      class="sider-menu-tab-hit"
+      type="button"
+      :aria-label="label"
+      :aria-description="description"
+      :aria-pressed="pressed"
+      @click="activeTab"
+    >
       <slot name="tab">
         <span class="sider-menu-tab-button">
           <slot name="icon" color="var(--icon-color)">
@@ -39,7 +51,9 @@ const activeTab = (ev: MouseEvent) => {
         </span>
       </slot>
     </button>
-    <slot name="action" />
+    <div v-if="$slots.badge" class="sider-menu-tab-badge">
+      <slot name="badge" />
+    </div>
     <Teleport v-if="contentRef && tabNameRef === name" :to="contentRef">
       <slot name="default" />
     </Teleport>
@@ -48,37 +62,40 @@ const activeTab = (ev: MouseEvent) => {
 
 <style scoped>
 .sider-menu-tab {
+  --tab-inset: 12px;
   --icon-padding: 5px;
-  --icon-color: #d3bc8e;
-  --sider-icon-accent: #a9ded2;
+  --icon-color: #d6be88;
   --scale: 1;
   --button-bg: transparent;
+  --button-ring: transparent;
 
+  position: relative;
   width: 72px;
   height: 72px;
-  padding: 12px;
+  padding: var(--tab-inset);
 
-  &.has-action {
-    height: auto;
-    padding-block: 2px 0;
+  &.has-badge {
+    --tab-inset: 10px;
+
+    .sider-menu-tab-button {
+      padding-block: 1px 17px;
+    }
 
     .sider-menu-tab-hit {
-      --icon-padding: 3px;
-      width: 44px;
-      margin-inline: auto;
+      border-radius: 8px;
     }
   }
 
   &:hover {
     --scale: 1.1;
     --button-bg: #3b4554;
-    --icon-color: #ece5d8;
+    --icon-color: #efdaaa;
   }
   &:active,
-  &.actived {
-    --button-bg: #ece5d8;
-    --icon-color: #3b4255;
-    --sider-icon-accent: #2c7066;
+  &.is-pressed {
+    --button-bg: #333c4b;
+    --button-ring: #ac9568;
+    --icon-color: #efdaaa;
   }
 }
 
@@ -91,6 +108,7 @@ const activeTab = (ev: MouseEvent) => {
   scale: var(--scale);
   border-radius: 50%;
   background: var(--button-bg);
+  box-shadow: inset 0 0 0 1px var(--button-ring);
   transition: all ease 150ms;
 }
 
@@ -101,7 +119,16 @@ const activeTab = (ev: MouseEvent) => {
   border-radius: 50%;
 
   &:focus-visible {
-    outline: 2px solid #7ff5fe;
+    outline: 2px solid #f5deaa;
   }
+}
+
+.sider-menu-tab-badge {
+  position: absolute;
+  inset-inline: var(--tab-inset);
+  inset-block-end: var(--tab-inset);
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
 }
 </style>

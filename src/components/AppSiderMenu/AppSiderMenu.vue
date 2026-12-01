@@ -90,6 +90,7 @@ const featuresWithRole = computed(() =>
  * --------------------------------------------------
  */
 const isAdvancedFilter = computed(() => preferenceStore.filterType === 'advanced')
+const markerCount = computed(() => mapStateStore.currentLayerMarkers.length)
 
 const switchFilterMode = () => {
   preferenceStore.filterType = isAdvancedFilter.value ? 'basic' : 'advanced'
@@ -175,7 +176,7 @@ onUnmounted(() => {
         <SiderMenuIcon name="filter" />
       </template>
 
-      <template #action>
+      <template #badge>
         <button
           class="sider-filter-mode"
           :class="{ 'is-advanced': isAdvancedFilter }"
@@ -190,14 +191,17 @@ onUnmounted(() => {
       <MarkerFilter />
     </SiderMenuItem>
 
-    <SiderMenuItem name="marker-table" label="点位列表">
+    <SiderMenuItem
+      name="marker-table"
+      label="点位列表"
+      :description="markerCount > 0 ? `共 ${markerCount} 个点位` : undefined"
+    >
       <template #icon>
         <SiderMenuIcon name="markers" />
-        <span
-          v-show="mapStateStore.currentLayerMarkers.length > 0"
-          class="sider-icon-badge sider-icon-count"
-        >
-          {{ mapStateStore.currentLayerMarkers.length }}
+      </template>
+      <template #badge>
+        <span v-if="markerCount > 0" class="sider-icon-badge" aria-hidden="true">
+          {{ markerCount }}
         </span>
       </template>
       <MarkerTable />
@@ -236,9 +240,14 @@ onUnmounted(() => {
         </template>
       </SiderMenuItem>
 
-      <SiderMenuItem v-if="manualWindow.enabled()" label="用户手册" @click="toggleManual">
+      <SiderMenuItem
+        v-if="manualWindow.enabled()"
+        label="用户手册"
+        :pressed="isManualOpen"
+        @click="toggleManual"
+      >
         <template #icon>
-          <SiderMenuIcon name="manual" :class="{ 'sider-icon-manual-open': isManualOpen }" />
+          <SiderMenuIcon name="manual" />
         </template>
       </SiderMenuItem>
 
@@ -253,40 +262,38 @@ onUnmounted(() => {
 
 <style scoped>
 .sider-icon-badge {
-  min-width: 16px;
-  padding: 0 5px;
-  border: 1px solid #a9d6c0;
+  display: block;
+  width: 44px;
+  height: 20px;
+  padding-inline: 2px;
+  overflow: hidden;
+  border: 1px solid #bca46f;
   border-radius: 999px;
-  background: #305e50;
-  color: #fffaf0;
-  font-size: 10px;
+  background: #403a32;
+  color: #f6e4bb;
+  font-family: Arial, sans-serif;
+  font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  line-height: 12px;
+  line-height: 18px;
   text-align: center;
+  text-overflow: ellipsis;
   white-space: nowrap;
   user-select: none;
 }
 
 .sider-filter-mode {
   display: grid;
-  width: 100%;
-  min-height: 44px;
-  place-items: center;
-  border-radius: 12px;
+  min-height: 24px;
+  align-items: end;
+  border-radius: 999px;
   cursor: pointer;
+  pointer-events: auto;
   touch-action: manipulation;
 
-  .sider-icon-badge {
-    min-width: 44px;
-    padding: 2px 6px;
-    font-size: 12px;
-    line-height: 16px;
-  }
-
   &.is-advanced .sider-icon-badge {
-    border-color: #d9c3ef;
-    background: #5d4777;
+    background: #d6be88;
+    color: #362a19;
   }
 
   &:hover .sider-icon-badge {
@@ -294,21 +301,7 @@ onUnmounted(() => {
   }
 
   &:focus-visible {
-    outline: 2px solid #7ff5fe;
+    outline: 2px solid #f5deaa;
   }
-}
-
-.sider-icon-count {
-  position: absolute;
-  bottom: -2px;
-  left: 50%;
-  padding-inline: 3px;
-  font-family: Arial, sans-serif;
-  translate: -50% 0;
-  pointer-events: none;
-}
-
-.sider-icon-manual-open {
-  --icon-color: var(--sider-icon-accent);
 }
 </style>
