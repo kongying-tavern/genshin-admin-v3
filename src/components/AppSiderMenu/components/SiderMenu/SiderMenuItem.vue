@@ -77,10 +77,6 @@ const activeTab = (ev: MouseEvent) => {
   &.has-badge {
     --tab-inset: 10px;
 
-    .sider-menu-tab-button {
-      padding-block: 1px 17px;
-    }
-
     .sider-menu-tab-hit {
       border-radius: 8px;
     }
@@ -88,14 +84,13 @@ const activeTab = (ev: MouseEvent) => {
 
   &:hover {
     --scale: 1.1;
-    --button-bg: #3b4554;
-    --icon-color: #efdaaa;
+    --button-bg: #374252;
+    --icon-color: #ece5d8;
   }
   &:active,
   &.is-pressed {
-    --button-bg: #333c4b;
-    --button-ring: #ac9568;
-    --icon-color: #efdaaa;
+    --button-bg: #ece5d8;
+    --icon-color: #3b4255;
   }
 }
 

@@ -263,19 +263,20 @@ onUnmounted(() => {
 <style scoped>
 .sider-icon-badge {
   display: block;
-  width: 44px;
-  height: 20px;
+  width: 48px;
+  height: 22px;
   padding-inline: 2px;
   overflow: hidden;
-  border: 1px solid #bca46f;
+  border: 1px solid #CCC;
   border-radius: 999px;
   background: #403a32;
-  color: #f6e4bb;
+  color: #FFF;
   font-family: Arial, sans-serif;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
+  translate: 0 4px;
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
+  line-height: 20px;
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -292,12 +293,12 @@ onUnmounted(() => {
   touch-action: manipulation;
 
   &.is-advanced .sider-icon-badge {
-    background: #d6be88;
-    color: #362a19;
+    background: linear-gradient(45deg, #2f44ae, #f7d1ff);
+    color: #FFF;
   }
 
   &:hover .sider-icon-badge {
-    border-color: #fffaf0;
+    border-color: #FFF;
   }
 
   &:focus-visible {
