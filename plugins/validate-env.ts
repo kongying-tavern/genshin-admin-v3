@@ -7,19 +7,21 @@ import { Ajv } from 'ajv'
 import { loadEnv } from 'vite'
 import { normalizeBridgeMode } from '../src/ai/normalizeMode.ts'
 
-export const appEnvDefaults = {
-  VITE_TITLE: '空荧酒馆后厨',
-  VITE_BANNER_IMAGE: 'https://tiles.yuanshen.site/d/res/nmcard/UI_NameCardPic_0_P.png',
-  VITE_DOCUMENT_URL: 'https://yuanshen.site/dash-guide/v3',
-  VITE_ASSETS_BASE: 'https://assets.yuanshen.site',
-  VITE_CONFIG_ARCHIVE: 'https://assets.yuanshen.site/system.json.bz2',
-}
+export const appEnvKeys = [
+  'VITE_TITLE',
+  'VITE_ROUTER_MODE',
+  'VITE_BANNER_IMAGE',
+  'VITE_DOCUMENT_URL',
+  'VITE_ASSETS_BASE',
+  'VITE_CONFIG_ARCHIVE',
+] as const
 
 const requiredKeys = [
   'VITE_API_BASE',
   'VITE_WS_BASE',
   'VITE_API_AUTH_USERNAME',
   'VITE_API_AUTH_PASSWORD',
+  ...appEnvKeys,
 ]
 
 const isRootRelativePath = (value: string) =>
@@ -152,10 +154,7 @@ const readEnvFile = (envDir: string, file: string) => {
 }
 
 export const loadValidatedEnv = ({ command, mode }: ConfigEnv, envDir: string) => {
-  const env: Record<string, string> = {
-    ...appEnvDefaults,
-    ...loadEnv(mode, envDir, ['VITE_', 'TILE_PROXY_COOKIE']),
-  }
+  const env = loadEnv(mode, envDir, ['VITE_', 'TILE_PROXY_COOKIE'])
   const template = mode === 'production' ? '.env.production.example' : '.env.development.example'
   const envFile = `.env.${mode}.local`
   const localEnv = readEnvFile(envDir, envFile)

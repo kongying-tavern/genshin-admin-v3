@@ -3,16 +3,25 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appEnvDefaults, loadValidatedEnv } from '../../plugins/validate-env'
+import { loadValidatedEnv } from '../../plugins/validate-env'
 
 const build = { mode: 'env-check', command: 'build' } as const
 const serve = { ...build, command: 'serve' } as const
 const envFile = `.env.${build.mode}.local`
+const appEnv = {
+  VITE_TITLE: '环境变量测试',
+  VITE_ROUTER_MODE: 'history',
+  VITE_BANNER_IMAGE: 'https://assets.example.test/banner.png',
+  VITE_DOCUMENT_URL: 'https://docs.example.test/dash',
+  VITE_ASSETS_BASE: 'https://assets.example.test',
+  VITE_CONFIG_ARCHIVE: 'https://assets.example.test/system.json.bz2',
+}
 const requiredEnv = {
   VITE_API_BASE: 'https://api.example.test',
   VITE_WS_BASE: 'wss://socket.example.test',
   VITE_API_AUTH_USERNAME: 'fixture-user',
   VITE_API_AUTH_PASSWORD: 'fixture-password',
+  ...appEnv,
 }
 
 describe('Vite 环境变量校验', () => {
@@ -48,7 +57,7 @@ describe('Vite 环境变量校验', () => {
     )
   })
 
-  it('生产模板只列出必须填写的配置，并采用应用默认值', () => {
+  it('生产模板只列出必须填写的配置', () => {
     const file = '.env.production.local'
     const production = { ...build, mode: 'production' }
     const template = parseEnv(
@@ -63,10 +72,7 @@ describe('Vite 环境变量校验', () => {
     )
 
     writeEnv(file, requiredEnv)
-    expect(loadValidatedEnv(production, envDir)).toMatchObject({
-      ...appEnvDefaults,
-      ...requiredEnv,
-    })
+    expect(loadValidatedEnv(production, envDir)).toMatchObject(requiredEnv)
   })
 
   it('开发模板支持同源 API 反代', () => {
@@ -88,15 +94,22 @@ describe('Vite 环境变量校验', () => {
   it('列出本地文件缺失和空白的必填项', () => {
     writeEnv('.env.local', requiredEnv)
     vi.stubEnv('VITE_API_AUTH_PASSWORD', requiredEnv.VITE_API_AUTH_PASSWORD)
-    writeEnv(envFile, {
-      VITE_API_BASE: requiredEnv.VITE_API_BASE,
-      VITE_API_AUTH_USERNAME: requiredEnv.VITE_API_AUTH_USERNAME,
-      VITE_API_AUTH_PASSWORD: '  ',
-    })
+    const localEnv: Record<string, string> = { ...requiredEnv, VITE_API_AUTH_PASSWORD: '  ' }
+    delete localEnv.VITE_WS_BASE
+    writeEnv(envFile, localEnv)
 
-    expect(() => loadValidatedEnv(build, envDir)).toThrow(
-      'VITE_WS_BASE 缺失\nVITE_API_AUTH_PASSWORD 不能为空',
-    )
+    expect(() => loadValidatedEnv(build, envDir)).toThrow('VITE_WS_BASE 缺失')
+    expect(() => loadValidatedEnv(build, envDir)).toThrow('VITE_API_AUTH_PASSWORD 不能为空')
+  })
+
+  it.each(Object.keys(appEnv))('要求应用基础配置 %s 必填', key => {
+    const missing: Record<string, string> = { ...requiredEnv }
+    delete missing[key]
+    writeEnv(envFile, missing)
+    expect(() => loadValidatedEnv(build, envDir)).toThrow(`${key} 缺失`)
+
+    writeEnv(envFile, { ...requiredEnv, [key]: '' })
+    expect(() => loadValidatedEnv(build, envDir)).toThrow(`${key} 不能为空`)
   })
 
   it('校验 Vite 展开引用和应用进程覆盖后的值', () => {
@@ -168,11 +181,7 @@ describe('Vite 环境变量校验', () => {
 
   it('接受既有地址格式、枚举、桥接别名和归档列表', () => {
     const sharedEnv = {
-      VITE_TITLE: '环境变量测试',
-      VITE_DOCUMENT_URL: 'https://docs.example.test/dash',
-      VITE_ASSETS_BASE: 'https://assets.example.test',
-      VITE_BANNER_IMAGE: 'https://assets.example.test/banner.png',
-      VITE_CONFIG_ARCHIVE: 'https://assets.example.test/system.json.bz2',
+      ...appEnv,
       VITE_ROUTER_MODE: 'hash',
       VITE_DEVELOPMENT_MODE: 'offline',
       VITE_HTTPS: '0',

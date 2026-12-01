@@ -11,13 +11,13 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { areaTagEditor } from './plugins/area-tag-editor.ts'
 import { injectAssetsManifest, postcssPlugins } from './plugins/index.ts'
-import { appEnvDefaults, loadValidatedEnv } from './plugins/validate-env.ts'
+import { appEnvKeys, loadValidatedEnv } from './plugins/validate-env.ts'
 
 export default defineConfig(async configEnv => {
   const envDir = import.meta.dirname
   const ENV = loadValidatedEnv(configEnv, envDir)
   const appEnvDefines = Object.fromEntries(
-    Object.keys(appEnvDefaults).map(key => [`import.meta.env.${key}`, JSON.stringify(ENV[key])]),
+    appEnvKeys.map(key => [`import.meta.env.${key}`, JSON.stringify(ENV[key])]),
   )
   const git = simpleGit()
 

@@ -70,7 +70,7 @@
 | Stage 构建和预览 | `.env.stage.local` | [开发模板](./.env.development.example) |
 | 接口集成测试 | `.env.test.local` | [开发模板](./.env.development.example) |
 
-生产构建只需填写 API 地址、WebSocket 地址和 API 前置账号、口令。应用标题、路由、资源服务器和配置归档等使用项目默认值。生产 API 地址使用同源路径时，由部署服务器转发请求。
+生产构建需填写 API 地址、WebSocket 地址、API 前置账号与口令，以及应用标题、路由模式、封面图、文档、资源服务器和系统配置归档地址。生产 API 地址使用同源路径时，由部署服务器转发请求。
 
 开发和预览服务使用同源 API 路径时，需设置 `VITE_API_PROXY_TARGET`。接口集成测试需使用绝对 API 地址，并填写 `VITE_TEST_USERNAME` 和 `VITE_TEST_PASSWORD`。
 
