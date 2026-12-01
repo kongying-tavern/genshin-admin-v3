@@ -1,6 +1,8 @@
+import type { TileSession } from './tileCacheScope'
+import { md5 } from 'js-md5'
 import { reportTileAuthLost } from './tileAuth'
 import { isCacheableTileResponse, openTileCache } from './tileCache'
-import { tileCacheAllowed, tileCacheEpoch } from './tileServiceWorker'
+import { tileCacheAllowed, tileCacheEpoch, waitForTileWorker } from './tileServiceWorker'
 import { normalizeTileBase, tileUrl } from './tileUrl'
 
 const ZOOM_MAPPING = 13
@@ -16,10 +18,6 @@ export interface TileData {
   image: ImageBitmap
   url: string
 }
-
-// 底图服务器通过 Cookie 鉴权，开发服务器使用同源代理转发请求。
-const fetchTile = (url: string, signal?: AbortSignal) =>
-  fetch(url, { mode: 'cors', credentials: 'include', signal, cache: 'no-cache' })
 
 const finishTile = (tile: TileData | null, usable: () => boolean) => {
   if (usable()) return tile
@@ -37,69 +35,80 @@ const decodeTile = async (url: string, blob: Blob, active: () => boolean) => {
   }
 }
 
-export const createTileSource = (assetsBase: string, proxyBase?: string) => {
-  const trailingSlashes = assetsBase?.trim().split(/[?#]/, 1)[0].match(/\/+$/)?.[0]
+export const createTileSource = (
+  assetsBase: string,
+  proxyBase?: string,
+  fixedProxyCookie = false,
+) => {
+  const usesFixedCookie = Boolean(proxyBase && fixedProxyCookie)
   let base: string | undefined
 
   return async (
     code: string,
     extension: string | undefined,
     { x, y, z }: TileIndex,
+    session: TileSession,
     signal?: AbortSignal,
   ): Promise<TileData | null> => {
-    const active = () => !signal?.aborted
-    if (!active()) return null
+    if (session.signal.aborted || signal?.aborted) return null
+    const request = new AbortController()
+    const abort = () => request.abort()
+    session.signal.addEventListener('abort', abort, { once: true })
+    signal?.addEventListener('abort', abort, { once: true })
 
     try {
+      if (!(await waitForTileWorker(request.signal))) return null
+      const epoch = tileCacheEpoch()
+      const active = () =>
+        !request.signal.aborted && tileCacheAllowed() && tileCacheEpoch() === epoch
+      if (!active()) return null
+
       base ??= normalizeTileBase(assetsBase)
       const level = z + ZOOM_MAPPING
       const fileExtension = extension ?? 'png'
+      // 图层使用规范化的资源 URL；代理地址和 HTTP 缓存版本仅用于网络请求。
       const url = tileUrl(base, code, level, x, y, fileExtension)
-
-      // 旧版控制器仍负责在线读取，切换期间也不能把其响应写回 OPFS。
-      const alternateLegacyUrl = trailingSlashes
-        ? tileUrl(base + trailingSlashes, code, level, x, y, fileExtension)
-        : undefined
-      const cache = tileCacheAllowed()
-        ? openTileCache({ base, code, level, url, alternateLegacyUrl })
-        : null
-      const epoch = tileCacheEpoch()
-      const canUseCache = () => active() && tileCacheEpoch() === epoch && tileCacheAllowed()
+      const scope = usesFixedCookie ? null : session.scope
+      const cache = scope ? openTileCache({ base, code, level, url, scope }) : null
 
       if (cache) {
-        const current = () => canUseCache() && cache.current()
         const local = await cache.read()
         if (local) {
-          const tile = await decodeTile(url, local, current)
+          const tile = await decodeTile(url, local, () => active() && cache.current())
           if (tile) return tile
-          // 坏文件直接回源，避免从旧库恢复旧图片。
-        } else if (current()) {
-          const legacy = await cache.readLegacy()
-          const tile = legacy && (await decodeTile(url, legacy.blob, current))
-          if (legacy && tile) {
-            await cache.write(legacy.blob, canUseCache, legacy.legacyUrl)
-            const migrated = finishTile(tile, current)
-            if (migrated) return migrated
-          }
         }
       }
 
       if (!active()) return null
       const requestUrl = proxyBase ? tileUrl(proxyBase, code, level, x, y, fileExtension) : url
-      const response = await fetchTile(requestUrl, signal)
+      const publicVersion = !session.private && scope?.owner === 'public' ? md5(scope.version) : ''
+      const response = await fetch(
+        publicVersion ? `${requestUrl}?tileVersion=${publicVersion}` : requestUrl,
+        {
+          mode: 'cors',
+          credentials: session.private || usesFixedCookie ? 'include' : 'omit',
+          signal: request.signal,
+          cache: publicVersion ? 'default' : 'no-store',
+        },
+      )
+      if (!active()) return null
       // 凭据失效时不再解码错误页，交由应用层停止渲染地图。
       if (response.status === 401) {
         reportTileAuthLost()
         return null
       }
+      if (!response.ok) return null
       const blob = await response.blob()
       const tile = await decodeTile(url, blob, active)
       if (tile && cache && isCacheableTileResponse(response)) {
-        await cache.write(blob, canUseCache)
+        await cache.write(blob, active)
       }
       return finishTile(tile, active)
     } catch {
       return null
+    } finally {
+      session.signal.removeEventListener('abort', abort)
+      signal?.removeEventListener('abort', abort)
     }
   }
 }
@@ -107,4 +116,5 @@ export const createTileSource = (assetsBase: string, proxyBase?: string) => {
 export const loadTile = createTileSource(
   import.meta.env.VITE_ASSETS_BASE,
   import.meta.env.TILE_PROXY_BASE,
+  import.meta.env.TILE_PROXY_FIXED_COOKIE,
 )

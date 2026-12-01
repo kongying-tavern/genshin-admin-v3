@@ -4,6 +4,7 @@ import { LineLayer } from 'deck.gl'
 import { GSOverlayer, GSTileLayer } from '@/packages/map'
 import { TempLayerIndex } from '@/shared'
 import { useMapStateStore, useOverlayStore, useTileStore } from '@/stores'
+import { useTileSessionStore } from '@/stores/tileSession'
 import { useLinkLayer } from './useLinkLayer'
 import { useMarkerLayer } from './useMarkerLayer'
 import { useTagLayer } from './useTagLayer'
@@ -11,13 +12,16 @@ import { useTagLayer } from './useTagLayer'
 /** 每个 Deck 实例独立持有图层，底图和当前楼层使用同一份地图配置。 */
 export const useTerrainLayers = () => {
   const tileStore = useTileStore()
+  const tileSession = useTileSessionStore()
   const overlayStore = useOverlayStore()
 
   // ============================== 底图图层 ==============================
   const tileLayer = computed(() => {
     const tile = tileStore.currentTileConfig?.tile
-    if (!tile) return
+    const session = tileSession.session
+    if (!tile || !session) return
     return new GSTileLayer({
+      session,
       code: tile.code,
       size: tile.size,
       extension: tile.extension,

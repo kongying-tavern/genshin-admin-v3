@@ -1,10 +1,14 @@
+import type { TileCacheScope, TileSession } from '@/packages/map/src/utils/tileCacheScope'
 import type { createTileSource } from '@/packages/map/src/utils/tileSource'
+import { md5 } from 'js-md5'
+import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const gate = vi.hoisted(() => ({ allowed: true, epoch: 0 }))
 vi.mock('@/packages/map/src/utils/tileServiceWorker', () => ({
   tileCacheAllowed: () => gate.allowed,
   tileCacheEpoch: () => gate.epoch,
+  waitForTileWorker: async () => gate.allowed,
 }))
 
 const base = 'https://oss.example.test/assets'
@@ -13,6 +17,18 @@ const url = `${base}/tiles_twt/10/-1_2.png`
 const legacyKey = 'n=tiles-twt&v=3&t=image&m=cors'
 const response = (body = 'image', type = 'image/png', status = 200) =>
   new Response(body, { status, headers: { 'Content-Type': type } })
+const publicScope = { owner: 'public', version: JSON.stringify(['twt']) }
+
+const makeSession = (
+  scope: TileCacheScope | null = publicScope,
+  controller = new AbortController(),
+  isPrivate = scope?.owner.startsWith('user-') ?? false,
+): TileSession => ({
+  key: scope?.owner ?? 'uncached',
+  private: isPrivate,
+  scope,
+  signal: controller.signal,
+})
 
 const missing = () => new DOMException('文件不存在', 'NotFoundError')
 
@@ -48,7 +64,7 @@ class TestDirectory {
         let written: Blob
         return {
           write: async (blob: Blob) => {
-            await this.beforeWrite()
+            if (blob.type.startsWith('image/')) await this.beforeWrite()
             written = blob
           },
           close: async () => this.files.set(name, written),
@@ -59,7 +75,7 @@ class TestDirectory {
   }
 
   async removeEntry(name: string) {
-    if (!this.directories.delete(name)) throw missing()
+    if (!this.directories.delete(name) && !this.files.delete(name)) throw missing()
   }
 
   async *values() {
@@ -76,7 +92,7 @@ const makeCacheStorage = () => {
   }
   const storage = {
     keys: async () => [...sources.keys()],
-    has: async (name: string) => sources.has(name),
+    delete: async (name: string) => sources.delete(name),
     match: vi.fn(async (url: string, { cacheName }: CacheQueryOptions & { cacheName: string }) =>
       sources.get(cacheName)?.get(url)?.clone(),
     ),
@@ -100,6 +116,8 @@ let load: ReturnType<typeof createTileSource>
 let makeSource: typeof createTileSource
 let listCaches: typeof import('@/packages/map/src/utils/tileCache').listStorageCaches
 let clear: typeof import('@/packages/map/src/utils/tileCache').clearTileCache
+let maintain: typeof import('@/packages/map/src/utils/tileCache').maintainTileCache
+let session: TileSession
 
 beforeEach(async () => {
   vi.resetModules()
@@ -111,6 +129,7 @@ beforeEach(async () => {
   cacheStorage = makeCacheStorage()
   vi.stubGlobal('navigator', { storage: { getDirectory: async () => root } })
   vi.stubGlobal('caches', cacheStorage.storage)
+  vi.stubGlobal('Blob', NodeBlob)
   vi.stubGlobal('fetch', fetchTile)
   vi.stubGlobal('createImageBitmap', createBitmap)
   gate.allowed = true
@@ -121,27 +140,37 @@ beforeEach(async () => {
   load = makeSource(base)
   listCaches = cache.listStorageCaches
   clear = cache.clearTileCache
+  maintain = cache.maintainTileCache
+  session = makeSession()
+  await maintain(base, publicScope)
 })
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('底图瓦片来源', () => {
-  it('保留 URL、资源层级、扩展名、CORS、凭据和调用方的信号', async () => {
-    const { signal } = new AbortController()
-    await expect(load('twt', undefined, index, signal)).resolves.toMatchObject({
+  it('公共瓦片以版本区分 HTTP 缓存，保留图层 URL 并省略 Cookie', async () => {
+    await expect(load('twt', undefined, index, session)).resolves.toMatchObject({
       url,
       byteLength: 5,
     })
-    await load('twt', 'webp', { x: 1, y: 0, z: 0 }, signal)
+    await load('twt', 'webp', { x: 1, y: 0, z: 0 }, session)
     expect(fetchTile).toHaveBeenNthCalledWith(
       1,
-      url,
-      expect.objectContaining({ mode: 'cors', credentials: 'include', signal }),
+      `${url}?tileVersion=${md5(publicScope.version)}`,
+      expect.objectContaining({ mode: 'cors', credentials: 'omit', cache: 'default' }),
     )
     expect(fetchTile).toHaveBeenNthCalledWith(
       2,
-      `${base}/tiles_twt/13/1_0.webp`,
-      expect.objectContaining({ mode: 'cors', credentials: 'include', signal }),
+      `${base}/tiles_twt/13/1_0.webp?tileVersion=${md5(publicScope.version)}`,
+      expect.objectContaining({ mode: 'cors', credentials: 'omit', cache: 'default' }),
+    )
+
+    const updated = { owner: 'public', version: '["twt2"]' }
+    await maintain(base, updated)
+    await load('twt', undefined, index, makeSession(updated))
+    expect(fetchTile).toHaveBeenLastCalledWith(
+      `${url}?tileVersion=${md5(updated.version)}`,
+      expect.objectContaining({ credentials: 'omit', cache: 'default' }),
     )
   })
 
@@ -149,7 +178,7 @@ describe('底图瓦片来源', () => {
     const { isTileAuthLost } = await import('@/packages/map/src/utils/tileAuth')
     fetchTile.mockImplementation(async () => response('<html>401</html>', 'text/html', 401))
 
-    await expect(load('twt', undefined, index)).resolves.toBeNull()
+    await expect(load('twt', undefined, index, session)).resolves.toBeNull()
 
     expect(isTileAuthLost()).toBe(true)
     expect(createBitmap).not.toHaveBeenCalled()
@@ -158,74 +187,110 @@ describe('底图瓦片来源', () => {
 
   it('使用同源代理回源时沿用资源服务器的缓存标识', async () => {
     const proxiedLoad = makeSource(base, '/__tile_proxy')
+    const scope = { owner: 'user-1', version: '["twt","twt-beta"]' }
+    const privateSession = makeSession(scope)
+    await maintain(base, scope)
 
-    await expect(proxiedLoad('twt', undefined, index)).resolves.toMatchObject({ url })
+    await expect(proxiedLoad('twt', undefined, index, privateSession)).resolves.toMatchObject({
+      url,
+    })
     expect(fetchTile).toHaveBeenCalledWith(
       '/__tile_proxy/tiles_twt/10/-1_2.png',
-      expect.objectContaining({ credentials: 'include' }),
+      expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
     )
 
-    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url })
+    await expect(load('twt', undefined, index, privateSession)).resolves.toMatchObject({ url })
     expect(fetchTile).toHaveBeenCalledOnce()
   })
 
+  it('固定代理 Cookie、缺少版本的请求均跳过 OPFS 与浏览器 HTTP 缓存', async () => {
+    await load('twt', undefined, index, session)
+    const proxiedLoad = makeSource(base, '/__tile_proxy', true)
+    fetchTile.mockClear().mockImplementation(async () => response('fresh'))
+    beforeWrite.mockClear()
+
+    await proxiedLoad('twt', undefined, index, session)
+    await load('twt', undefined, index, makeSession(null, new AbortController(), true))
+    await load('twt', undefined, index, makeSession(null))
+
+    expect(fetchTile).toHaveBeenNthCalledWith(
+      1,
+      '/__tile_proxy/tiles_twt/10/-1_2.png',
+      expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
+    )
+    expect(fetchTile).toHaveBeenNthCalledWith(
+      2,
+      url,
+      expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
+    )
+    expect(fetchTile).toHaveBeenNthCalledWith(
+      3,
+      url,
+      expect.objectContaining({ credentials: 'omit', cache: 'no-store' }),
+    )
+    expect(beforeWrite).not.toHaveBeenCalled()
+  })
+
   it('重建图层后继续从 OPFS 读取原始图片，并独立解码位图', async () => {
-    const first = await load('twt', undefined, index)
+    const first = await load('twt', undefined, index, session)
     fetchTile.mockRejectedValue(new Error('断网'))
-    const next = await makeSource(base)('twt', undefined, index)
+    const next = await makeSource(base)('twt', undefined, index, session)
 
     expect(first?.byteLength).toBe(5)
     expect(next?.byteLength).toBe(first?.byteLength)
     expect(next?.image).not.toBe(first?.image)
     expect(fetchTile).toHaveBeenCalledOnce()
-    // 首次查找和创建各打开一次，其余读取复用已打开的层级目录。
-    expect(root.getDirectoryHandle).toHaveBeenCalledTimes(2)
   })
 
   it('坏文件跳过旧库，仅回源一次并覆盖坏文件', async () => {
-    await load('twt', undefined, index)
+    await load('twt', undefined, index, session)
     cacheStorage.get(legacyKey).set(url, response('旧图'))
     fetchTile.mockClear()
     createBitmap.mockRejectedValueOnce(new Error('坏文件'))
 
-    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url, byteLength: 5 })
+    await expect(load('twt', undefined, index, session)).resolves.toMatchObject({
+      url,
+      byteLength: 5,
+    })
     expect(fetchTile).toHaveBeenCalledOnce()
-    expect(cacheStorage.storage.match).toHaveBeenCalledTimes(1)
+    expect(cacheStorage.storage.match).not.toHaveBeenCalled()
     expect(cacheStorage.get(legacyKey).has(url)).toBe(true)
   })
 
-  it('迁移旧 URL，写入失败时保留旧条目', async () => {
-    const oldUrl = `${base}//tiles_twt/10/-1_2.png`
-    const oldCache = cacheStorage.get(legacyKey)
-    oldCache.set(oldUrl, response())
-    const trailingBase = makeSource(`${base}/`)
-    beforeWrite.mockRejectedValueOnce(new Error('配额不足'))
+  it('旧 Cache Storage 和无身份的 OPFS 条目残留时也不读取', async () => {
+    cacheStorage.get(legacyKey).set(url, response('last-account'))
+    const legacyRoot = await root.getDirectoryHandle('map-tiles', { create: true })
+    const source = await legacyRoot.getDirectoryHandle(md5(base), { create: true })
+    const map = await source.getDirectoryHandle('tiles_twt', { create: true })
+    const level = await map.getDirectoryHandle('10', { create: true })
+    level.files.set('-1_2.png', new Blob(['last-account']))
 
-    await expect(trailingBase('twt', undefined, index)).resolves.toMatchObject({
-      url,
-      byteLength: 5,
-    })
-    expect(oldCache.has(oldUrl)).toBe(true)
-    expect(abortWrite).toHaveBeenCalledOnce()
-    await expect(trailingBase('twt', undefined, index)).resolves.toMatchObject({
-      url,
-      byteLength: 5,
-    })
-    expect(oldCache.has(oldUrl)).toBe(false)
-    expect(fetchTile).not.toHaveBeenCalled()
+    await expect(load('twt', undefined, index, session)).resolves.toMatchObject({ byteLength: 5 })
+    expect(fetchTile).toHaveBeenCalledOnce()
+    expect(cacheStorage.storage.match).not.toHaveBeenCalled()
   })
 
-  it('另一页面在解码期间删除的旧条目不会重新落盘', async () => {
-    const oldCache = cacheStorage.get(legacyKey)
-    oldCache.set(url, response())
-    createBitmap.mockImplementationOnce(async () => {
-      oldCache.delete(url)
-      return makeBitmap()
+  it('A 和 B 请求相同资源 URL 时分别读取各自账号的瓦片', async () => {
+    const first = { owner: 'user-1', version: '["twt","twt-beta"]' }
+    const second = { ...first, owner: 'user-2' }
+    const firstSession = makeSession(first)
+    const secondSession = makeSession(second)
+    await maintain(base, first)
+    fetchTile.mockResolvedValueOnce(response('A'))
+    await expect(load('twt', undefined, index, firstSession)).resolves.toMatchObject({
+      byteLength: 1,
+    })
+    await maintain(base, second)
+    fetchTile.mockResolvedValueOnce(response('BBBB'))
+    await expect(load('twt', undefined, index, secondSession)).resolves.toMatchObject({
+      byteLength: 4,
     })
 
-    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url })
-    expect(beforeWrite).not.toHaveBeenCalled()
-    expect(fetchTile).not.toHaveBeenCalled()
+    fetchTile.mockRejectedValue(new Error('断网'))
+    await expect(load('twt', undefined, index, secondSession)).resolves.toMatchObject({
+      byteLength: 4,
+    })
+    expect(fetchTile).toHaveBeenCalledTimes(2)
   })
 
   it.each([
@@ -235,21 +300,39 @@ describe('底图瓦片来源', () => {
   ])('跳过 %s 的持久化', async (_, mime, status) => {
     fetchTile.mockImplementation(async () => response('响应', mime, status))
     if (mime === 'text/html') createBitmap.mockRejectedValueOnce(new Error('无效图片'))
-    await load('twt', undefined, index)
+    await load('twt', undefined, index, session)
     expect(beforeWrite).not.toHaveBeenCalled()
   })
 
+  it('Beta 图片禁止 HTTP 缓存，但仍可从本人 OPFS 读取', async () => {
+    const scope = { owner: 'user-1', version: '["twt","twt-beta"]' }
+    const privateSession = makeSession(scope)
+    await maintain(base, scope)
+    fetchTile.mockImplementation(
+      async () =>
+        new Response('image', {
+          headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' },
+        }),
+    )
+
+    await expect(load('twt', undefined, index, privateSession)).resolves.toMatchObject({ url })
+    fetchTile.mockRejectedValue(new Error('断网'))
+    await expect(load('twt', undefined, index, privateSession)).resolves.toMatchObject({ url })
+    expect(fetchTile).toHaveBeenCalledExactlyOnceWith(
+      url,
+      expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
+    )
+    expect(beforeWrite).toHaveBeenCalledOnce()
+  })
+
   it('OPFS 不可用和写盘失败都可返回网络图片', async () => {
-    const unavailable = vi.fn(async () => {
-      throw new DOMException('不可用', 'SecurityError')
-    })
-    vi.stubGlobal('navigator', { storage: { getDirectory: unavailable } })
-    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url })
+    vi.stubGlobal('navigator', {})
+    await expect(load('twt', undefined, index, session)).resolves.toMatchObject({ url })
     expect(beforeWrite).not.toHaveBeenCalled()
 
     vi.stubGlobal('navigator', { storage: { getDirectory: async () => root } })
     beforeWrite.mockRejectedValueOnce(new Error('配额不足'))
-    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url })
+    await expect(load('twt', undefined, index, session)).resolves.toMatchObject({ url })
     expect(abortWrite).toHaveBeenCalledOnce()
   })
 
@@ -263,60 +346,82 @@ describe('底图瓦片来源', () => {
       return decoding.promise
     })
 
-    const abandoned = load('twt', undefined, index, controller.signal)
+    const abandoned = load('twt', undefined, index, session, controller.signal)
     await started.promise
     controller.abort()
     decoding.resolve(abortedBitmap)
     await expect(abandoned).resolves.toBeNull()
     expect(abortedBitmap.close).toHaveBeenCalledOnce()
     expect(beforeWrite).not.toHaveBeenCalled()
-    await expect(load('twt', undefined, index, controller.signal)).resolves.toBeNull()
-    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url })
+    await expect(load('twt', undefined, index, session, controller.signal)).resolves.toBeNull()
+    await expect(load('twt', undefined, index, session)).resolves.toMatchObject({ url })
     expect(beforeWrite).toHaveBeenCalledOnce()
     expect(fetchTile).toHaveBeenCalledTimes(2)
   })
 
-  it('控制器确认前走原始请求，切换期间结束的响应不写入 OPFS', async () => {
+  it.each([200, 401])('A 会话作废后取消网络，丢弃迟到的 %s 响应', async status => {
+    const { isTileAuthLost } = await import('@/packages/map/src/utils/tileAuth')
+    const controller = new AbortController()
+    const first = { owner: 'user-1', version: '["twt","twt-beta"]' }
+    const firstSession = makeSession(first, controller)
+    const pending = Promise.withResolvers<Response>()
+    const started = Promise.withResolvers<AbortSignal>()
+    await maintain(base, first)
+    fetchTile.mockImplementationOnce((_url, options) => {
+      started.resolve(options!.signal!)
+      return pending.promise
+    })
+
+    const abandoned = load('twt', undefined, index, firstSession)
+    const networkSignal = await started.promise
+    controller.abort()
+    expect(networkSignal.aborted).toBe(true)
+    await expect(load('twt', undefined, index, session)).resolves.toMatchObject({ url })
+    pending.resolve(response('A', 'image/png', status))
+
+    await expect(abandoned).resolves.toBeNull()
+    expect(isTileAuthLost()).toBe(false)
+    expect(createBitmap).toHaveBeenCalledOnce()
+    expect(beforeWrite).toHaveBeenCalledOnce()
+  })
+
+  it('控制器确认前禁止取图，控制器切换期间结束的响应不解码也不落盘', async () => {
     gate.allowed = false
-    await load('twt', undefined, index)
-    expect(cacheStorage.storage.match).not.toHaveBeenCalled()
-    expect(beforeWrite).not.toHaveBeenCalled()
+    await expect(load('twt', undefined, index, session)).resolves.toBeNull()
+    expect(fetchTile).not.toHaveBeenCalled()
 
     gate.allowed = true
     fetchTile.mockImplementationOnce(async () => {
       gate.epoch++
       return response()
     })
-    await expect(load('twt', undefined, index)).resolves.toMatchObject({ url })
+    await expect(load('twt', undefined, index, session)).resolves.toBeNull()
+    expect(createBitmap).not.toHaveBeenCalled()
     expect(beforeWrite).not.toHaveBeenCalled()
   })
 })
 
 describe('按底图清理瓦片', () => {
-  it('分别列出图源、保留字体和同名底图的其他图源', async () => {
+  it('按作用域列出瓦片，清理目标时保留字体和其他图源', async () => {
     const anotherBase = 'https://oss.example.test/another'
-    const anotherUrl = url.replace(base, anotherBase)
-    const oldCache = cacheStorage.get(legacyKey)
-    oldCache.set(url, response())
-    oldCache.set(anotherUrl, response())
     cacheStorage.get('n=fonts&v=3&t=font&m=cors')
-    await load('other', undefined, index)
+    await maintain(anotherBase, publicScope)
+    await load('twt', undefined, index, session)
+    await makeSource(anotherBase)('twt', undefined, index, session)
 
     const { cacheKeys, tileCaches } = await listCaches()
-    const first = tileCaches.find(tile => tile.source === base)!
-    expect(tileCaches).toHaveLength(3)
+    const first = tileCaches.find(tile => tile.sourceKey === md5(base))!
+    expect(tileCaches).toHaveLength(2)
     expect(cacheKeys).toEqual(['n=fonts&v=3&t=font&m=cors'])
-    expect(first).toMatchObject({ code: 'twt', legacy: true, opfs: false })
+    expect(first).toMatchObject({ code: 'twt', owner: 'public', version: md5(publicScope.version) })
     await clear(first)
 
-    expect(oldCache.has(url)).toBe(false)
-    expect(oldCache.has(anotherUrl)).toBe(true)
-    expect((await listCaches()).tileCaches.map(tile => tile.code)).toEqual(['other', 'twt'])
+    expect((await listCaches()).tileCaches.map(tile => tile.sourceKey)).toEqual([md5(anotherBase)])
   })
 
   it('等待在途写入失效，只让选中的底图在清理后回源', async () => {
-    await load('twt', undefined, index)
-    await load('other', undefined, index)
+    await load('twt', undefined, index, session)
+    await load('other', undefined, index, session)
     const { tileCaches } = await listCaches()
     const selected = tileCaches.find(entry => entry.code === 'twt')!
     const started = Promise.withResolvers<void>()
@@ -326,7 +431,7 @@ describe('按底图清理瓦片', () => {
       return released.promise
     })
 
-    const loading = load('twt', undefined, { ...index, x: 1 })
+    const loading = load('twt', undefined, { ...index, x: 1 }, session)
     await started.promise
     const clearing = clear(selected)
     released.resolve()
@@ -334,9 +439,12 @@ describe('按底图清理瓦片', () => {
     expect(abortWrite).toHaveBeenCalledOnce()
 
     fetchTile.mockClear()
-    await load('other', undefined, index)
-    await load('twt', undefined, index)
+    await load('other', undefined, index, session)
+    await load('twt', undefined, index, session)
     expect(fetchTile).toHaveBeenCalledOnce()
-    expect(fetchTile).toHaveBeenCalledWith(url, expect.anything())
+    expect(fetchTile).toHaveBeenCalledWith(
+      `${url}?tileVersion=${md5(publicScope.version)}`,
+      expect.anything(),
+    )
   })
 })

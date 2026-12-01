@@ -31,11 +31,11 @@ describe('瓦片 URL', () => {
 
 const createController = () => ({ postMessage: vi.fn() })
 
-const createContainer = () => {
+const createContainer = (timeoutMs?: number) => {
   const container = Object.assign(new EventTarget(), {
     controller: null as ReturnType<typeof createController> | null,
   })
-  const gate = createTileCacheGate(container as unknown as ServiceWorkerContainer)
+  const gate = createTileCacheGate(container as unknown as ServiceWorkerContainer, timeoutMs)
   const change = () => container.dispatchEvent(new Event('controllerchange'))
   const confirm = (source: ReturnType<typeof createController>) =>
     container.dispatchEvent(Object.assign(new Event('message'), { data: TILE_BYPASS_ACK, source }))
@@ -43,7 +43,7 @@ const createContainer = () => {
 }
 
 describe('瓦片缓存的控制器确认', () => {
-  it('在无控制器时启用缓存，遇到旧控制器时继续在线读取', () => {
+  it('在无控制器时启用缓存，在替换为未确认的控制器后暂停请求', () => {
     const { container, gate, change } = createContainer()
     expect(gate.allowed()).toBe(true)
     const initialEpoch = gate.epoch()
@@ -78,5 +78,48 @@ describe('瓦片缓存的控制器确认', () => {
     expect(gate.allowed()).toBe(false)
     confirm(next)
     expect(gate.allowed()).toBe(true)
+  })
+
+  it('等待当前控制器确认，快速确认时即恢复请求', async () => {
+    const { container, gate, confirm } = createContainer()
+    const controller = createController()
+    container.controller = controller
+    const retry = vi.fn()
+    gate.onReady(retry)
+    const resume = vi.fn()
+    const waiting = gate.wait(new AbortController().signal).then(resume)
+
+    await Promise.resolve()
+    expect(resume).not.toHaveBeenCalled()
+    confirm(controller)
+    await waiting
+
+    expect(resume).toHaveBeenCalledExactlyOnceWith(true)
+    expect(retry).not.toHaveBeenCalled()
+  })
+
+  it('会话取消时结束等待，超时后收到确认则通知重试', async () => {
+    vi.useFakeTimers()
+    try {
+      const { container, gate, confirm } = createContainer(100)
+      const controller = createController()
+      container.controller = controller
+      const auth = new AbortController()
+      const retry = vi.fn()
+      gate.onReady(retry)
+
+      const canceled = gate.wait(auth.signal)
+      auth.abort()
+      await expect(canceled).resolves.toBe(false)
+      const expired = gate.wait(new AbortController().signal)
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(expired).resolves.toBe(false)
+      confirm(controller)
+      confirm(controller)
+      expect(retry).toHaveBeenCalledOnce()
+      await expect(gate.wait(new AbortController().signal)).resolves.toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

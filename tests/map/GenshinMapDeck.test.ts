@@ -22,7 +22,8 @@ vi.mock('@/packages/map/src/core', () => ({
 }))
 
 it('WebGL 恢复后只更换画布和渲染实例，沿用最新视口和图层配置', async () => {
-  const tile = new GSTileLayer({ code: 'test', size: [512, 1024], tilesOffset: [16, 32] })
+  const session = { key: '1', private: false, scope: null, signal: new AbortController().signal }
+  const tile = new GSTileLayer({ code: 'test', session, size: [512, 1024], tilesOffset: [16, 32] })
   const wrapper = mount(GenshinMapDeck, {
     attachTo: document.body,
     attrs: { tabindex: 0 },

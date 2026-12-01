@@ -32,10 +32,10 @@ export default defineConfig(async configEnv => {
     configEnv.command === 'serve' && !configEnv.isPreview && ENV.VITE_ASSETS_BASE
       ? '/__tile_proxy'
       : ''
+  const tileCookie = tileProxyBase && ENV.TILE_PROXY_COOKIE?.trim()
   const tileProxy: Record<string, ProxyOptions> = {}
   if (tileProxyBase) {
     const upstream = new URL(ENV.VITE_ASSETS_BASE)
-    const tileCookie = ENV.TILE_PROXY_COOKIE?.trim()
     tileProxy[
       `^${tileProxyBase}/tiles_[^/?]+/-?\\d+/-?\\d+_-?\\d+\\.[a-zA-Z0-9][\\w.-]*(?:\\?|$)`
     ] = {
@@ -148,6 +148,7 @@ export default defineConfig(async configEnv => {
       'import.meta.env.APP_BRANCH': JSON.stringify(COMMIT_BRANCH),
       'import.meta.env.APP_COMMIT_HASH': JSON.stringify(COMMIT_HASH),
       'import.meta.env.TILE_PROXY_BASE': JSON.stringify(tileProxyBase),
+      'import.meta.env.TILE_PROXY_FIXED_COOKIE': Boolean(tileCookie),
     },
 
     server: {

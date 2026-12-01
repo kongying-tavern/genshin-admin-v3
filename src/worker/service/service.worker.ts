@@ -82,7 +82,7 @@ globalThis.addEventListener('message', event => {
 globalThis.addEventListener('fetch', event => {
   const { request, clientId } = event
   const url = new URL(request.url)
-  // 地图包接管底图瓦片和旧缓存迁移。
+  // 地图包接管底图瓦片和旧缓存清理。
   const tile = parseTileUrl(url)
   if (tile && (tile.base === tileBase || tile.base === tileProxyBase)) return
 

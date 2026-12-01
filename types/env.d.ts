@@ -41,6 +41,9 @@ interface ImportMetaEnv {
   /** 本地开发服务器的同源瓦片代理路径 */
   readonly TILE_PROXY_BASE?: string
 
+  /** 开发代理使用固定瓦片 Cookie 时跳过持久缓存 */
+  readonly TILE_PROXY_FIXED_COOKIE: boolean
+
   /** @dev 网络模式 */
   readonly VITE_DEVELOPMENT_MODE: 'default' | 'offline'
 

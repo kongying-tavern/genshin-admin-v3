@@ -1,4 +1,21 @@
-# 底图瓦片读取与 OPFS 缓存迁移计划
+# 底图瓦片与 OPFS 缓存
+
+主地图和选址小地图根据当前账号的 Beta 权限选择缓存。资源服务在 Beta 瓦片中写入与 Cookie 对应的用户水印，生产环境的 Cookie 身份与后台登录用户一致。缓存保留原始图片，以便从水印追溯来源。[权限判断](../../src/stores/access.ts) · [瓦片加载](../../src/packages/map/src/utils/tileSource.ts)
+
+| 当前账号 | 网络请求 | OPFS 作用域 | 版本键 |
+| --- | --- | --- | --- |
+| 普通用户 | 匿名请求正式 CDN 瓦片 | 同图源的公共目录 | `tiles['提瓦特-base0'].code` |
+| 具备 Beta 权限 | 携带 Cookie，按账号取得图片 | 同图源、当前用户 ID 的目录，涵盖该用户浏览的所有底图 | 正式 code 与 `tilesBeta['提瓦特-base0'].code` 的组合 |
+| 开发代理配置了固定 Cookie | 代理使用配置的 Cookie 请求瓦片 | 跳过持久缓存 | — |
+
+Beta 请求使用 `cache: 'no-store'` 跳过浏览器 HTTP 缓存，取得的完整图片由应用写入账号专属 OPFS。正式 CDN 的请求 URL 包含正式版本键的摘要，以便正式 code 更新后重新取图。
+
+账号或权限切换时，图层立即放弃旧会话及未完成的请求。登出、切号或失去 Beta 权限时清理原 Beta 用户目录。普通刷新可复用同一用户、同一版本的图片。异常关闭后遗留的用户目录，下次启动清理时按最近使用时间淘汰超过 24 小时的目录。版本键变化后启用新目录，并清理该作用域下的旧版本。
+
+升级时淘汰旧 OPFS 布局和旧 Cache Storage 中的瓦片。旧文件缺少账号及版本信息，复制到新目录会造成水印归属错误。设置中的「本地存储」可按图源、作用域、版本和底图查看与清理瓦片。[缓存管理](../../src/packages/map/src/utils/tileCache.ts) · [设置入口](../../src/components/AppSettings/modules/dashboard/ModuleDashboard.vue)
+
+<details>
+<summary>历史方案：从 Service Worker 迁移到 OPFS</summary>
 
 在 `dev@85e7cbe8`，主地图和选址小地图都通过 `GSTileLayer.getTileData` 读取当前视口的瓦片。先抽出这个入口里的网络请求，再把按 URL 命中的磁盘缓存从 Service Worker 的 Cache Storage 迁到 OPFS。完成后，首次浏览从资源服务器取图，重新打开已浏览的区域可以直接读本机文件。[地形图层入口](../../src/hooks/useMapLayers/index.ts) · [选址小地图](../../src/components/MapContextMenu/PlacementMinimap.vue)
 
@@ -45,4 +62,6 @@
 
 - `fetchTile` 固定携带 `credentials: 'include'`。跨域凭据要求服务端回显具体来源（不能是 `*`）并返回 `Access-Control-Allow-Credentials: true`，Cookie 还需落在应用可发送的域和 `SameSite` 配置上。
 - 瓦片返回 401 时不再解码错误页，改由 `tileAuth` 记录鉴权失效。应用层的 `useMapRenderGate` 据此卸载 Deck 场景；未登录同样不挂载，登录成功后门禁复位。[瓦片鉴权信号](../../src/packages/map/src/utils/tileAuth.ts) · [渲染门禁](../../src/hooks/useMapRenderGate.ts) · [首页挂载点](../../src/HomePage.vue)
-- OPFS 缓存仍在网络请求之前读取，但未登录或鉴权失效时 Deck 不挂载，缓存图片不会出现在没有凭据的会话里。
+- 该版在网络请求之前按 URL 读取 OPFS。即使下一位登录用户无权访问，命中时服务端也无法返回 401。上方的账号及版本分区取代了此处的共享读取方式。
+
+</details>

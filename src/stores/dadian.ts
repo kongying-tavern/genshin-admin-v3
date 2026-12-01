@@ -12,11 +12,6 @@ const getDigest = async (data: ArrayBuffer) => {
   return [...new Uint8Array(hash)].map(num => num.toString(16).padStart(2, '0')).join('')
 }
 
-const getVersion = (config: DTO.DadianJSON, hasBeta: boolean) => {
-  const version = config.tiles?.['提瓦特-base0']?.code ?? '-NA-'
-  return hasBeta ? `${version} / ${config.tilesBeta?.['提瓦特-base0']?.code ?? '-NA-'}` : version
-}
-
 const quoteCssString = (value: string) =>
   `"${value.replace(/["\\\n\r\f]/g, char => `\\${char.charCodeAt(0).toString(16)} `)}"`
 
@@ -63,10 +58,18 @@ export const useDadianStore = defineStore('system-config', () => {
 
   const raw = computed(() => data.value.json)
 
-  const meta = computed(() => ({
-    digest: data.value.hash,
-    version: getVersion(data.value.json, accessStore.hasBeta),
+  const tileVersions = computed(() => ({
+    formal: raw.value.tiles?.['提瓦特-base0']?.code,
+    beta: accessStore.hasBeta ? raw.value.tilesBeta?.['提瓦特-base0']?.code : undefined,
   }))
+  const meta = computed(() => {
+    const formal = tileVersions.value.formal ?? '-NA-'
+    const beta = tileVersions.value.beta ?? '-NA-'
+    return {
+      digest: data.value.hash,
+      version: accessStore.hasBeta ? `${formal} / ${beta}` : formal,
+    }
+  })
 
   const loadDadianJSON = async () => {
     const requestRevision = revision
@@ -159,6 +162,7 @@ export const useDadianStore = defineStore('system-config', () => {
 
   return {
     raw,
+    tileVersions,
     meta,
     nameCardList,
     nameCardMap,

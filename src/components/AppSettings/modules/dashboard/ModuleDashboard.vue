@@ -44,22 +44,28 @@ const {
   { resetOnExecute: false },
 )
 
-const cacheEntries = computed(() => [
-  ...storageCaches.value.tileCaches.map(tile => {
-    const source = tile.source ?? tile.sourceKey.slice(0, 8)
-    const stores = [tile.opfs && 'OPFS', tile.legacy && '旧缓存'].filter(Boolean).join(' / ')
-    return {
-      id: `tile:${tile.sourceKey}:${tile.code}`,
-      label: `底图瓦片 · ${tile.code} · ${source}（${stores}）`,
-      clear: () => clearTileCache(tile),
-    }
-  }),
-  ...storageCaches.value.cacheKeys.map(cacheKey => ({
-    id: `cache:${cacheKey}`,
-    label: cacheKey,
-    clear: () => clearStaticCache(cacheKey),
-  })),
-])
+const cacheEntries = computed(() => {
+  const owner = userStore.isLogin && userStore.info ? `user-${userStore.info.id}` : undefined
+  const tiles = storageCaches.value.tileCaches.filter(
+    tile => tile.owner === 'public' || tile.owner === owner,
+  )
+  return [
+    ...tiles.map(tile => {
+      const source = tile.source ?? tile.sourceKey.slice(0, 8)
+      const group = tile.owner === 'public' ? '公共' : '当前账号'
+      return {
+        id: JSON.stringify(['tile', tile.sourceKey, tile.owner, tile.version, tile.code]),
+        label: `底图瓦片 · ${tile.code} · ${source}（${group} · ${tile.version.slice(0, 8)}）`,
+        clear: () => clearTileCache(tile),
+      }
+    }),
+    ...storageCaches.value.cacheKeys.map(cacheKey => ({
+      id: `cache:${cacheKey}`,
+      label: cacheKey,
+      clear: () => clearStaticCache(cacheKey),
+    })),
+  ]
+})
 
 const selectedCacheIds = ref<string[]>([])
 

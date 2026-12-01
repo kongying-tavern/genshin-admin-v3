@@ -10,7 +10,7 @@ import { staticCacheName } from '@/worker/service/utils/static-cache-name'
 vi.mock('@/hooks', async () => ({ useFetchHook: (await import('@/hooks/useFetch')).useFetchHook }))
 vi.mock('@/stores', () => ({
   useBroadcastStore: () => ({ meta: { id: 'test' }, state: { clients: new Map() } }),
-  useUserStore: () => ({}),
+  useUserStore: () => ({ isLogin: true, info: { id: 7 } }),
 }))
 vi.mock('@/utils', async () => ({
   formatByteSize: (await import('@/utils/formatByteSize')).formatByteSize,
@@ -61,7 +61,7 @@ const stubNavigator = (estimate: () => Promise<StorageEstimate>, postMessage = v
 }
 
 describe('设置的本地存储', () => {
-  it('没有存储用量明细时也能按图源清理瓦片，同时保留其他缓存', async () => {
+  it('按图源、账号和版本区分瓦片，只显示公共与当前账号的缓存', async () => {
     const estimate = vi.fn().mockResolvedValue({ usage: 4096 })
     const postMessage = vi.fn()
     const deleteCache = vi.fn()
@@ -70,30 +70,37 @@ describe('设置的本地存储', () => {
       sourceKey: 'first',
       code: 'twt40',
       source: 'https://a.example',
-      opfs: true,
-      legacy: true,
+      owner: 'user-7',
+      version: '11111111aaa',
     }
     const second = {
-      sourceKey: 'second',
-      code: 'twt40',
-      source: 'https://b.example',
-      opfs: true,
-      legacy: false,
+      ...first,
+      version: '22222222bbb',
     }
+    const publicTile = { ...first, owner: 'public' }
+    const otherUser = { ...first, owner: 'user-8', source: 'https://b.example' }
 
     stubNavigator(estimate, postMessage)
     vi.stubGlobal('caches', { delete: deleteCache })
     vi.mocked(listStorageCaches)
-      .mockResolvedValueOnce({ tileCaches: [first, second], cacheKeys: [fonts] })
-      .mockResolvedValueOnce({ tileCaches: [second], cacheKeys: [fonts] })
+      .mockResolvedValueOnce({
+        tileCaches: [first, second, publicTile, otherUser],
+        cacheKeys: [fonts],
+      })
+      .mockResolvedValueOnce({ tileCaches: [second, publicTile, otherUser], cacheKeys: [fonts] })
 
     const wrapper = mountDashboard()
 
     try {
       await flushPromises()
       await wrapper.get('[aria-label="展开本地存储"]').trigger('click')
-      const tile = wrapper.findAll('label').find(entry => entry.text().includes('a.example'))
-      expect(tile?.text()).toContain('底图瓦片 · twt40 · https://a.example（OPFS / 旧缓存）')
+      const tile = wrapper
+        .findAll('label')
+        .find(entry => entry.text().includes('当前账号 · 11111111'))
+      expect(tile?.text()).toContain('底图瓦片 · twt40 · https://a.example（当前账号 · 11111111）')
+      expect(wrapper.text()).toContain('当前账号 · 22222222')
+      expect(wrapper.text()).toContain('公共 · 11111111')
+      expect(wrapper.text()).not.toContain('b.example')
       await tile!.get('input').setValue(true)
       await wrapper.get('button.el-button').trigger('click')
       await flushPromises()
@@ -102,8 +109,9 @@ describe('设置的本地存储', () => {
       expect(postMessage).not.toHaveBeenCalled()
       expect(deleteCache).not.toHaveBeenCalled()
       expect(estimate).toHaveBeenCalledTimes(2)
-      expect(wrapper.text()).not.toContain('a.example')
-      expect(wrapper.text()).toContain('b.example')
+      expect(wrapper.text()).not.toContain('当前账号 · 11111111')
+      expect(wrapper.text()).toContain('当前账号 · 22222222')
+      expect(wrapper.text()).toContain('公共 · 11111111')
       expect(wrapper.text()).toContain(fonts)
     } finally {
       wrapper.unmount()

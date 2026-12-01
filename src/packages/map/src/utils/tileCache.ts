@@ -1,113 +1,268 @@
 import { md5 } from 'js-md5'
-import { CacheMeta } from '@/worker/service/utils/cache-meta'
+import type { TileCacheScope } from './tileCacheScope'
 import { normalizeTileBase, parseTileUrl } from './tileUrl'
 
 const ROOT_DIRECTORY = 'map-tiles'
+const SCOPED_DIRECTORY = 'scoped-v1'
 const MAP_PREFIX = 'tiles_'
-const LEGACY_PREFIX = 'tiles-'
-const LEGACY_VERSION = 3
+const SCOPE_MARKER = 'scope.json'
+const OWNER_ACCESS_MARKER = 'last-used'
+const USER_MAX_IDLE_MS = 24 * 60 * 60 * 1000
+const OWNER_ACCESS_REFRESH_MS = 60 * 1000
 const MAX_LEVEL_HANDLES = 64
+const digestName = /^[0-9a-f]{32}$/
+const legacyCacheV3 = /^n=tiles-([A-Za-z0-9]+)&v=3&t=image&m=(?:cors|no-cors|same-origin)$/
+const legacyCacheV2 = /^tiles-([A-Za-z0-9]+)->\[2,(?:cors|no-cors|same-origin)\]$/
 
 export interface TileCacheEntry {
   sourceKey: string
   source?: string
+  owner: string
+  version: string
   code: string
-  legacy: boolean
-  opfs: boolean
 }
 
-type CacheSelection = Pick<TileCacheEntry, 'sourceKey' | 'code'>
+type CacheSelection = Omit<TileCacheEntry, 'source'>
 
 interface TileCacheRequest {
   base: string
   code: string
   level: number
   url: string
-  alternateLegacyUrl?: string
+  scope: TileCacheScope
 }
 
-interface MapWrites {
-  generation: number
-  pending: Set<Promise<void>>
-  clearing?: Promise<void>
+interface ScopeMarker {
+  version: string
+  generation: string
+}
+
+interface VersionHandles {
+  owner: FileSystemDirectoryHandle
+  directory: FileSystemDirectoryHandle
+  marker: ScopeMarker
 }
 
 const tileSourceKey = (base: string) => md5(base)
 const mapDirectoryName = (code: string) => MAP_PREFIX + encodeURIComponent(code)
-const mapPath = ({ sourceKey, code }: CacheSelection) => `${sourceKey}/${mapDirectoryName(code)}`
-const legacyCacheName = (code: string) =>
-  CacheMeta.stringify({
-    name: LEGACY_PREFIX + code,
-    version: LEGACY_VERSION,
-    type: 'image',
-    mode: 'cors',
-  })
+const isUserOwner = (owner: string) => owner.startsWith('user-') && owner.length > 'user-'.length
+const versionPath = ({ sourceKey, owner, version }: Omit<CacheSelection, 'code'>) =>
+  `${sourceKey}/${encodeURIComponent(owner)}/${version}`
 
-const levelHandles = new Map<
-  string,
-  { opening: Promise<FileSystemDirectoryHandle>; create: boolean }
->()
-const mapWrites = new Map<string, MapWrites>()
-let rootHandle: Promise<FileSystemDirectoryHandle> | undefined
-
-const getRoot = async () => {
-  rootHandle ??= navigator.storage.getDirectory().catch(error => {
-    rootHandle = undefined
-    throw error
-  })
-  return rootHandle
-}
-
-const sourceDirectory = async (sourceKey: string, create = false) => {
-  const root = await (await getRoot()).getDirectoryHandle(ROOT_DIRECTORY, { create })
-  return root.getDirectoryHandle(sourceKey, { create })
+const decodeName = (name: string) => {
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return undefined
+  }
 }
 
 const isMissing = (error: unknown) =>
   error instanceof DOMException && error.name === 'NotFoundError'
 
-const getLevelDirectory = async (entry: CacheSelection, level: number, create: boolean) => {
-  const key = `${mapPath(entry)}/${level}`
-  const existing = levelHandles.get(key)
-  if (existing) {
-    levelHandles.delete(key)
-    levelHandles.set(key, existing)
-    try {
-      return await existing.opening
-    } catch (error) {
-      if (!create || existing.create || !isMissing(error)) throw error
-      return getLevelDirectory(entry, level, true)
+const readIfPresent = async <T>(read: () => Promise<T>): Promise<T | undefined> => {
+  try {
+    return await read()
+  } catch (error) {
+    if (!isMissing(error)) throw error
+  }
+}
+
+let rootHandle: Promise<FileSystemDirectoryHandle> | undefined
+let storageEpoch = 0
+let pendingMutations = 0
+let localLock = Promise.resolve()
+let currentVersion: { path: string; handles: VersionHandles } | undefined
+const levelHandles = new Map<
+  string,
+  { opening: Promise<FileSystemDirectoryHandle>; creates: boolean }
+>()
+const recentOwnerAccess = new Map<
+  string,
+  { generation: string; time: number; write: Promise<void> }
+>()
+
+const getRoot = async (create = false) => {
+  if (!navigator.storage?.getDirectory) return
+  rootHandle ??= navigator.storage.getDirectory().catch(error => {
+    rootHandle = undefined
+    throw error
+  })
+  return await (await rootHandle).getDirectoryHandle(ROOT_DIRECTORY, { create })
+}
+
+const withStorageLock = <T>(mode: LockMode, run: () => Promise<T>) => {
+  if (navigator.locks) return navigator.locks.request(ROOT_DIRECTORY, { mode }, run)
+  const result = localLock.then(run)
+  localLock = result.then(
+    () => {},
+    () => {},
+  )
+  return result
+}
+
+const mutateStorage = async (run: () => Promise<void>) => {
+  storageEpoch++
+  pendingMutations++
+  try {
+    await withStorageLock('exclusive', () => {
+      currentVersion = undefined
+      levelHandles.clear()
+      return run()
+    })
+  } finally {
+    pendingMutations--
+  }
+}
+
+const readText = (directory: FileSystemDirectoryHandle, name: string) =>
+  readIfPresent(async () => (await (await directory.getFileHandle(name)).getFile()).text())
+
+const writeFile = async (
+  directory: FileSystemDirectoryHandle,
+  name: string,
+  blob: Blob,
+  allow = () => true,
+) => {
+  const file = await directory.getFileHandle(name, { create: true })
+  if (!allow()) return
+  const stream = await file.createWritable()
+  let committed = false
+  try {
+    if (!allow()) return
+    await stream.write(blob)
+    if (!allow()) return
+    await stream.close()
+    committed = true
+  } finally {
+    if (!committed) await stream.abort().catch(() => {})
+  }
+}
+
+const writeText = (directory: FileSystemDirectoryHandle, name: string, value: string) =>
+  writeFile(directory, name, new Blob([value]))
+
+const readScopeMarker = async (
+  directory: FileSystemDirectoryHandle,
+): Promise<ScopeMarker | null> => {
+  const text = await readText(directory, SCOPE_MARKER)
+  if (!text) return null
+  try {
+    const marker: unknown = JSON.parse(text)
+    if (
+      marker
+      && typeof marker === 'object'
+      && 'version' in marker
+      && typeof marker.version === 'string'
+      && 'generation' in marker
+      && typeof marker.generation === 'string'
+    ) {
+      return { version: marker.version, generation: marker.generation }
+    }
+  } catch {
+    // 损坏的标记不能作为有效缓存使用。
+  }
+  return null
+}
+
+const writeScopeMarker = async (directory: FileSystemDirectoryHandle, version: string) => {
+  const marker = { version, generation: crypto.randomUUID() }
+  await writeText(directory, SCOPE_MARKER, JSON.stringify(marker))
+  return marker
+}
+
+const touchOwner = (
+  directory: FileSystemDirectoryHandle,
+  { sourceKey, owner }: Pick<CacheSelection, 'sourceKey' | 'owner'>,
+  generation: string,
+  force = false,
+) => {
+  const key = `${sourceKey}/${owner}`
+  const time = Date.now()
+  const current = recentOwnerAccess.get(key)
+  // 同一地图通常同时读取多张瓦片，合并同一代账号目录的访问时间写入。
+  if (
+    !force
+    && current?.generation === generation
+    && time >= current.time
+    && time - current.time < OWNER_ACCESS_REFRESH_MS
+  ) {
+    return current.write
+  }
+  const write = writeText(directory, OWNER_ACCESS_MARKER, String(time)).catch(error => {
+    if (recentOwnerAccess.get(key)?.write === write) recentOwnerAccess.delete(key)
+    throw error
+  })
+  recentOwnerAccess.set(key, { generation, time, write })
+  return write
+}
+
+const openVersion = async (entry: CacheSelection): Promise<VersionHandles | undefined> => {
+  const root = await getRoot()
+  if (!root) return
+  const scoped = await root.getDirectoryHandle(SCOPED_DIRECTORY)
+  const source = await scoped.getDirectoryHandle(entry.sourceKey)
+  const owner = await source.getDirectoryHandle(encodeURIComponent(entry.owner))
+  const directory = await owner.getDirectoryHandle(entry.version)
+  const marker = await readScopeMarker(directory)
+  if (marker) return { owner, directory, marker }
+}
+
+const getVersionHandles = async (entry: CacheSelection) => {
+  if (!navigator.storage?.getDirectory) return
+  const path = versionPath(entry)
+  const cached = currentVersion
+  if (cached?.path === path) {
+    // 缓存目录句柄仍须读取持久世代，防止另一标签页已经清理目录。
+    const marker = await readIfPresent(() => readScopeMarker(cached.handles.directory))
+    if (
+      marker?.generation === cached.handles.marker.generation
+      && marker.version === cached.handles.marker.version
+    ) {
+      return cached.handles
+    }
+    if (currentVersion === cached) currentVersion = undefined
+    const prefix = `${path}/${cached.handles.marker.generation}/`
+    for (const key of levelHandles.keys()) {
+      if (key.startsWith(prefix)) levelHandles.delete(key)
     }
   }
 
-  const opening = (async () => {
-    const source = await sourceDirectory(entry.sourceKey, create)
-    const map = await source.getDirectoryHandle(mapDirectoryName(entry.code), { create })
-    return map.getDirectoryHandle(String(level), { create })
-  })()
-  levelHandles.set(key, { opening, create })
+  const handles = await readIfPresent(() => openVersion(entry))
+  if (handles) currentVersion = { path, handles }
+  return handles
+}
+
+const getLevelDirectory = async (
+  key: string,
+  version: FileSystemDirectoryHandle,
+  mapName: string,
+  level: number,
+  create: boolean,
+): Promise<FileSystemDirectoryHandle> => {
+  const cached = levelHandles.get(key)
+  const handle = cached ?? {
+    opening: (async () => {
+      const map = await version.getDirectoryHandle(mapName, { create })
+      return map.getDirectoryHandle(String(level), { create })
+    })(),
+    creates: create,
+  }
+  levelHandles.delete(key)
+  levelHandles.set(key, handle)
   if (levelHandles.size > MAX_LEVEL_HANDLES) {
     const oldest = levelHandles.keys().next().value
     if (oldest !== undefined) levelHandles.delete(oldest)
   }
   try {
-    return await opening
+    return await handle.opening
   } catch (error) {
-    if (levelHandles.get(key)?.opening === opening) levelHandles.delete(key)
+    if (levelHandles.get(key) === handle) levelHandles.delete(key)
+    if (create && !handle.creates && isMissing(error)) {
+      return getLevelDirectory(key, version, mapName, level, true)
+    }
     throw error
   }
-}
-
-const withMapLock = async (path: string, mode: LockMode, run: () => Promise<void>) =>
-  navigator.locks ? navigator.locks.request(`${ROOT_DIRECTORY}/${path}`, { mode }, run) : run()
-
-const getMapWrites = (path: string) => {
-  let writes = mapWrites.get(path)
-  if (!writes) {
-    writes = { generation: 0, pending: new Set() }
-    mapWrites.set(path, writes)
-  }
-  return writes
 }
 
 export const isCacheableTileResponse = (response: Response) =>
@@ -115,144 +270,229 @@ export const isCacheableTileResponse = (response: Response) =>
   && !response.headers.has('Content-Range')
   && /^image\/[\w.+-]+(?:\s*;|\s*$)/i.test(response.headers.get('Content-Type') ?? '')
 
-/** 每次加载捕获清理代数，避免已退出的请求在清理后重新落盘。 */
-export const openTileCache = ({ base, code, level, url, alternateLegacyUrl }: TileCacheRequest) => {
-  const entry = { sourceKey: tileSourceKey(base), code }
-  const path = mapPath(entry)
+export const openTileCache = ({ base, code, level, url, scope }: TileCacheRequest) => {
+  const entry = {
+    sourceKey: tileSourceKey(base),
+    owner: scope.owner,
+    version: md5(scope.version),
+    code,
+  }
   const fileName = new URL(url).pathname.split('/').at(-1)!
-  const legacyName = legacyCacheName(code)
-  const writes = getMapWrites(path)
-  const generation = writes.generation
-  const available = !writes.clearing
-  const current = () => available && !writes.clearing && writes.generation === generation
+  const mapName = mapDirectoryName(code)
+  const getLevelKey = (version: VersionHandles) =>
+    `${versionPath(entry)}/${version.marker.generation}/${mapName}/${level}`
+  const epoch = storageEpoch
+  const available = pendingMutations === 0
+  const current = () => available && pendingMutations === 0 && storageEpoch === epoch
+  let generation: string | null | undefined
+
+  const getVersion = async () => {
+    if (!current() || generation === null) return
+    const version = await getVersionHandles(entry)
+    if (generation === undefined) {
+      generation = version?.marker.version === scope.version ? version.marker.generation : null
+    }
+    if (version?.marker.version === scope.version && version.marker.generation === generation) {
+      return version
+    }
+  }
 
   const read = async () => {
     if (!current()) return null
     try {
-      const directory = await getLevelDirectory(entry, level, false)
-      const file = await (await directory.getFileHandle(fileName)).getFile()
-      return current() && file.size > 0 ? file : null
+      return await withStorageLock('shared', async () => {
+        const version = await getVersion()
+        if (!version) return null
+        const key = getLevelKey(version)
+        const directory = await readIfPresent(() =>
+          getLevelDirectory(key, version.directory, mapName, level, false),
+        )
+        if (!directory) return null
+        const handle = await readIfPresent(() => directory.getFileHandle(fileName))
+        if (!handle) return null
+        const file = await readIfPresent(() => handle.getFile())
+        if (!file) levelHandles.delete(key)
+        if (!current() || !file?.size) return null
+        if (isUserOwner(entry.owner)) {
+          await touchOwner(version.owner, entry, version.marker.generation).catch(() => {})
+        }
+        return current() ? file : null
+      })
     } catch {
       return null
     }
   }
 
-  const readLegacy = async () => {
-    if (!current()) return null
-    try {
-      const candidates = alternateLegacyUrl ? [url, alternateLegacyUrl] : [url]
-      for (const legacyUrl of candidates) {
-        const response = await globalThis.caches.match(legacyUrl, { cacheName: legacyName })
-        if (!current()) return null
-        if (!response || !isCacheableTileResponse(response)) continue
-        const blob = await response.blob()
-        if (current() && blob.size > 0) return { blob, legacyUrl }
-      }
-      return null
-    } catch {
-      return null
-    }
-  }
-
-  const openFileForWrite = async () => {
-    const getFile = async () =>
-      (await getLevelDirectory(entry, level, true)).getFileHandle(fileName, { create: true })
-    try {
-      return await getFile()
-    } catch (error) {
-      if (!isMissing(error)) throw error
-      // 其他页面清理底图后，重新取得该层级的目录句柄。
-      levelHandles.delete(`${path}/${level}`)
-      return getFile()
-    }
-  }
-
-  const write = async (blob: Blob, allow: () => boolean, legacyUrl?: string) => {
+  const write = async (blob: Blob, allow: () => boolean) => {
     const canWrite = () => current() && allow()
     if (!canWrite()) return
-
-    const pending = withMapLock(path, 'shared', async () => {
-      if (!canWrite()) return
-      // 其他页面可能已在本次解码期间清理旧库。
-      const legacyStorage = legacyUrl ? globalThis.caches : null
-      if (legacyUrl && !(await legacyStorage?.match(legacyUrl, { cacheName: legacyName }))) return
-      if (!canWrite()) return
-      const file = await openFileForWrite()
-      if (!canWrite()) return
-      const stream = await file.createWritable()
-      let committed = false
-      try {
-        if (!canWrite()) return
-        await stream.write(blob)
-        if (!canWrite()) return
-        await stream.close()
-        committed = true
-      } finally {
-        if (!committed) await stream.abort().catch(() => {})
-      }
-
-      if (legacyStorage && legacyUrl && canWrite() && (await legacyStorage.has(legacyName))) {
-        await (await legacyStorage.open(legacyName)).delete(legacyUrl)
-      }
-    }).catch(() => {
-      // 存储不可用或写满时，图层仍可使用已经解码的位图。
-    })
-    writes.pending.add(pending)
     try {
-      await pending
-    } finally {
-      writes.pending.delete(pending)
+      await withStorageLock('shared', async () => {
+        const version = await getVersion()
+        if (!version || !canWrite()) return
+        const key = getLevelKey(version)
+        const directory = await getLevelDirectory(key, version.directory, mapName, level, true)
+        if (!canWrite()) return
+        try {
+          await writeFile(directory, fileName, blob, canWrite)
+        } catch (error) {
+          if (isMissing(error)) levelHandles.delete(key)
+          throw error
+        }
+        if (isUserOwner(entry.owner) && canWrite()) {
+          await touchOwner(version.owner, entry, version.marker.generation)
+        }
+      })
+    } catch {
+      // 存储不可用或写满时，图层仍可使用已解码的位图。
     }
   }
 
-  return { current, read, readLegacy, write }
+  return { current, read, write }
 }
 
-const clearOpfs = async (entry: CacheSelection) => {
-  if (!(await getRoot().catch(() => null))) return
-  try {
-    const source = await sourceDirectory(entry.sourceKey)
-    await source.removeEntry(mapDirectoryName(entry.code), { recursive: true })
-  } catch (error) {
-    if (!isMissing(error)) throw error
-  }
-}
-
-const clearLegacy = async ({ sourceKey, code }: CacheSelection) => {
-  const name = legacyCacheName(code)
-  const storage = globalThis.caches
-  if (!storage || !(await storage.has(name))) return
-  const cache = await storage.open(name)
-  for (const request of await cache.keys()) {
-    const tile = parseTileUrl(request.url)
-    if (tile?.code === code && tileSourceKey(tile.base) === sourceKey) {
-      await cache.delete(request)
-    }
-  }
-}
-
-export const clearTileCache = (entry: CacheSelection): Promise<void> => {
-  const path = mapPath(entry)
-  const writes = getMapWrites(path)
-  if (writes.clearing) return writes.clearing
-
-  writes.generation++
-  writes.clearing = (async () => {
-    await Promise.all(writes.pending)
-    await withMapLock(path, 'exclusive', async () => {
-      const results = await Promise.allSettled([clearOpfs(entry), clearLegacy(entry)])
-      for (const result of results) {
-        if (result.status === 'rejected') throw result.reason
+const clearLegacyOpfs = async (root: FileSystemDirectoryHandle) => {
+  for await (const source of root.values()) {
+    if (source.kind !== 'directory' || !digestName.test(source.name)) continue
+    let hasOtherEntries = false
+    for await (const map of source.values()) {
+      if (map.kind === 'directory' && map.name.startsWith(MAP_PREFIX)) {
+        await readIfPresent(() => source.removeEntry(map.name, { recursive: true }))
+      } else {
+        hasOtherEntries = true
       }
-    })
-  })().finally(() => {
-    for (const key of levelHandles.keys()) {
-      if (key.startsWith(`${path}/`)) levelHandles.delete(key)
     }
-    writes.clearing = undefined
-  })
-  return writes.clearing
+    if (!hasOtherEntries) await readIfPresent(() => root.removeEntry(source.name))
+  }
 }
+
+const clearLegacyCacheStorage = async () => {
+  const storage = globalThis.caches
+  if (!storage) return
+  await Promise.all(
+    (await storage.keys()).map(async name => {
+      const code = (legacyCacheV3.exec(name) ?? legacyCacheV2.exec(name))?.[1]
+      if (!code) return
+      const cache = await storage.open(name)
+      const requests = await cache.keys()
+      const tiles = requests.filter(request => parseTileUrl(request.url)?.code === code)
+      if (tiles.length === requests.length) {
+        await storage.delete(name)
+      } else {
+        await Promise.all(tiles.map(request => cache.delete(request, { ignoreVary: true })))
+      }
+    }),
+  )
+}
+
+const invalidateVersion = (version: FileSystemDirectoryHandle) =>
+  readIfPresent(() => version.removeEntry(SCOPE_MARKER))
+
+const expireOwners = async (
+  scoped: FileSystemDirectoryHandle,
+  sourceKey: string | undefined,
+  previousOwnerToRemove?: string,
+) => {
+  const expiry = Date.now() - USER_MAX_IDLE_MS
+  for await (const source of scoped.values()) {
+    if (source.kind !== 'directory' || !digestName.test(source.name)) continue
+    for await (const ownerDirectory of source.values()) {
+      if (ownerDirectory.kind !== 'directory') continue
+      const owner = decodeName(ownerDirectory.name)
+      if (!owner || !isUserOwner(owner)) continue
+      const time = await readText(ownerDirectory, OWNER_ACCESS_MARKER)
+      const lastUsed = time ? Number(time) : NaN
+      if (
+        (source.name === sourceKey && owner === previousOwnerToRemove)
+        || !Number.isFinite(lastUsed)
+        || lastUsed < expiry
+      ) {
+        for await (const version of ownerDirectory.values()) {
+          if (version.kind === 'directory' && digestName.test(version.name)) {
+            await invalidateVersion(version)
+          }
+        }
+        await readIfPresent(() => source.removeEntry(ownerDirectory.name, { recursive: true }))
+      }
+    }
+  }
+}
+
+const prepareScope = async (
+  scoped: FileSystemDirectoryHandle,
+  sourceKey: string,
+  scope: TileCacheScope,
+) => {
+  const source = await scoped.getDirectoryHandle(sourceKey, { create: true })
+  const owner = await source.getDirectoryHandle(encodeURIComponent(scope.owner), { create: true })
+  const versionKey = md5(scope.version)
+  for await (const directory of owner.values()) {
+    if (directory.kind === 'directory' && directory.name !== versionKey) {
+      await invalidateVersion(directory)
+      await readIfPresent(() => owner.removeEntry(directory.name, { recursive: true }))
+    }
+  }
+
+  let directory = await readIfPresent(() => owner.getDirectoryHandle(versionKey))
+  let marker = directory && (await readScopeMarker(directory))
+  if (!directory || marker?.version !== scope.version) {
+    if (directory) {
+      await invalidateVersion(directory)
+      await owner.removeEntry(versionKey, { recursive: true })
+    }
+    directory = await owner.getDirectoryHandle(versionKey, { create: true })
+    marker = await writeScopeMarker(directory, scope.version)
+  }
+  currentVersion = {
+    path: versionPath({ sourceKey, owner: scope.owner, version: versionKey }),
+    handles: { owner, directory, marker },
+  }
+  if (isUserOwner(scope.owner)) {
+    await touchOwner(owner, { sourceKey, owner: scope.owner }, marker.generation, true)
+  }
+}
+
+export const maintainTileCache = (
+  base: string,
+  scope: TileCacheScope | null,
+  previousOwnerToRemove?: string,
+): Promise<void> =>
+  mutateStorage(async () => {
+    recentOwnerAccess.clear()
+    const sourceKey = base ? tileSourceKey(normalizeTileBase(base)) : undefined
+    const maintainOpfs = async () => {
+      const root = await readIfPresent(() => getRoot(Boolean(scope && sourceKey)))
+      if (!root) {
+        if (scope) throw new Error('无法打开瓦片缓存目录')
+        return
+      }
+      await clearLegacyOpfs(root)
+      const scoped = await readIfPresent(() =>
+        root.getDirectoryHandle(SCOPED_DIRECTORY, { create: Boolean(scope && sourceKey) }),
+      )
+      if (scoped) await expireOwners(scoped, sourceKey, previousOwnerToRemove)
+      if (scope) {
+        if (!scoped || !sourceKey) throw new Error('无法识别瓦片缓存图源')
+        await prepareScope(scoped, sourceKey, scope)
+      }
+    }
+
+    const results = await Promise.allSettled([maintainOpfs(), clearLegacyCacheStorage()])
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
+    }
+  })
+
+export const clearTileCache = (entry: CacheSelection): Promise<void> =>
+  mutateStorage(async () => {
+    const version = await readIfPresent(() => openVersion(entry))
+    if (!version) return
+    // 手工清理也使其他标签页上等待写入的旧请求失效。
+    await writeScopeMarker(version.directory, version.marker.version)
+    await readIfPresent(() =>
+      version.directory.removeEntry(mapDirectoryName(entry.code), { recursive: true }),
+    )
+  })
 
 const currentSource = () => {
   try {
@@ -262,75 +502,55 @@ const currentSource = () => {
   }
 }
 
-export const listStorageCaches = async () => {
-  const entries = new Map<string, TileCacheEntry>()
-  const base = currentSource()
-
-  const mark = (entry: CacheSelection, kind: 'opfs' | 'legacy', source?: string) => {
-    const key = mapPath(entry)
-    const current = entries.get(key) ?? { ...entry, legacy: false, opfs: false }
-    current[kind] = true
-    if (source) current.source = source
-    entries.set(key, current)
-  }
-
-  const listOpfs = async () => {
-    try {
-      const root = await (await getRoot()).getDirectoryHandle(ROOT_DIRECTORY)
-      for await (const source of root.values()) {
-        if (source.kind !== 'directory') continue
-        const sourceKey = source.name
-        for await (const map of source.values()) {
-          if (map.kind !== 'directory' || !map.name.startsWith(MAP_PREFIX)) continue
-          const code = decodeURIComponent(map.name.slice(MAP_PREFIX.length))
-          mark(
-            { sourceKey, code },
-            'opfs',
-            base && tileSourceKey(base) === sourceKey ? base : undefined,
-          )
-        }
-      }
-    } catch {
-      // 浏览器可能只开放缓存存储，两个列表独立读取。
-    }
-  }
-
-  const listCaches = async () => {
-    const storage = globalThis.caches
-    const keys = (await storage?.keys().catch(() => [])) ?? []
-    const generic = await Promise.all(
-      keys.map(async name => {
-        const { name: logicalName } = CacheMeta.parse(name)
-        if (!logicalName?.startsWith(LEGACY_PREFIX)) return name
-        const code = logicalName.slice(LEGACY_PREFIX.length)
-        if (name !== legacyCacheName(code)) return name
-
-        try {
-          const cache = await storage.open(name)
-          let hasTileEntries = false
-          let hasOtherEntries = false
-          for (const request of await cache.keys()) {
-            const tile = parseTileUrl(request.url)
-            if (tile?.code === code) {
-              hasTileEntries = true
-              mark({ sourceKey: tileSourceKey(tile.base), code }, 'legacy', tile.base)
-            } else {
-              hasOtherEntries = true
+const listTileCaches = async () => {
+  const items: TileCacheEntry[] = []
+  try {
+    await withStorageLock('shared', async () => {
+      const root = await getRoot()
+      if (!root) return
+      const scoped = await root.getDirectoryHandle(SCOPED_DIRECTORY)
+      const base = currentSource()
+      const sourceKey = base && tileSourceKey(base)
+      for await (const source of scoped.values()) {
+        if (source.kind !== 'directory' || !digestName.test(source.name)) continue
+        for await (const ownerDirectory of source.values()) {
+          if (ownerDirectory.kind !== 'directory') continue
+          const owner = decodeName(ownerDirectory.name)
+          if (!owner || (owner !== 'public' && !isUserOwner(owner))) continue
+          for await (const version of ownerDirectory.values()) {
+            if (version.kind !== 'directory' || !digestName.test(version.name)) continue
+            for await (const map of version.values()) {
+              if (map.kind !== 'directory' || !map.name.startsWith(MAP_PREFIX)) continue
+              const code = decodeName(map.name.slice(MAP_PREFIX.length))
+              if (!code) continue
+              items.push({
+                sourceKey: source.name,
+                source: source.name === sourceKey ? base : undefined,
+                owner,
+                version: version.name,
+                code,
+              })
             }
           }
-          if (hasTileEntries || !hasOtherEntries) return
-        } catch {
-          // 无法列举内容时保留原来的按库清理入口。
         }
-        return name
-      }),
-    )
-    return generic.filter(name => name !== undefined)
+      }
+    })
+  } catch {
+    // 浏览器可能只开放 Cache Storage，两个列表独立读取。
   }
-
-  const [, cacheKeys] = await Promise.all([listOpfs(), listCaches()])
-  const tileCaches = [...entries.values()].sort(
-    (a, b) => a.code.localeCompare(b.code) || a.sourceKey.localeCompare(b.sourceKey),
+  return items.sort(
+    (a, b) =>
+      a.code.localeCompare(b.code)
+      || a.sourceKey.localeCompare(b.sourceKey)
+      || a.owner.localeCompare(b.owner)
+      || a.version.localeCompare(b.version),
   )
+}
+
+export const listStorageCaches = async () => {
+  const [tileCaches, cacheKeys] = await Promise.all([
+    listTileCaches(),
+    globalThis.caches?.keys().catch(() => []) ?? [],
+  ])
   return { tileCaches, cacheKeys }
 }

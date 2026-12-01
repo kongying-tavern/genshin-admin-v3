@@ -7,7 +7,7 @@ import {
   resetTileAuthLost,
 } from '@/packages/map/src/utils/tileAuth'
 
-const user = reactive({ isLogin: false })
+const user = reactive({ isLogin: false, info: { id: 1, roleId: 1 } })
 
 vi.mock('@/stores', () => ({ useUserStore: () => user }))
 
@@ -31,6 +31,7 @@ const mountGate = () => {
 
 beforeEach(() => {
   user.isLogin = false
+  user.info = { id: 1, roleId: 1 }
   resetTileAuthLost()
 })
 
@@ -76,5 +77,16 @@ describe('地图渲染门禁', () => {
 
     reportTileAuthLost()
     expect(gate.tileAuthLost.value).toBe(false)
+  })
+
+  it('切换账号或角色后可重新按当前身份取图', () => {
+    user.isLogin = true
+    const gate = mountGate()
+    reportTileAuthLost()
+    user.info = { id: 2, roleId: 1 }
+    expect(gate.renderable.value).toBe(true)
+    reportTileAuthLost()
+    user.info.roleId = 2
+    expect(gate.renderable.value).toBe(true)
   })
 })

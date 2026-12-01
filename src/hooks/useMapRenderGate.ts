@@ -19,12 +19,13 @@ export const useMapRenderGate = () => {
   )
 
   watch(
-    () => userStore.isLogin,
-    isLogin => {
+    [() => userStore.isLogin, () => userStore.info?.id, () => userStore.info?.roleId],
+    ([isLogin]) => {
       if (!isLogin) return
       tileAuthLost.value = false
       resetTileAuthLost()
     },
+    { flush: 'sync' },
   )
 
   const renderable = computed(() => userStore.isLogin && !tileAuthLost.value)

@@ -75,9 +75,9 @@ pnpm check:env --mode stage --command preview
 
 ### 本地瓦片代理
 
-`pnpm dev` 会把同源的 `/__tile_proxy/tiles_…` 请求转发到 `VITE_ASSETS_BASE`，浏览器可直接读取响应。默认转发浏览器随请求发送的 Cookie。
+`pnpm dev` 会把同源的 `/__tile_proxy/tiles_…` 请求转发到 `VITE_ASSETS_BASE`，浏览器可直接读取响应。默认情况下，普通用户匿名获取公共瓦片，Beta 用户携带浏览器 Cookie 获取瓦片，并按当前用户 ID 在 OPFS 中缓存。
 
-如果瓦片鉴权 Cookie 只保存在远端域名下，把有效瓦片请求的 `Cookie` 请求头值填入 `.env.development.local` 的 `TILE_PROXY_COOKIE`。重启 `pnpm dev`，通过 `localhost:9000` 或 `127.0.0.1:9000` 访问开发服务器。Cookie 过期后需要更新该值。
+如果瓦片鉴权 Cookie 只保存在远端域名下，把有效瓦片请求的 `Cookie` 请求头值填入 `.env.development.local` 的 `TILE_PROXY_COOKIE`。重启 `pnpm dev`，通过 `localhost:9000` 或 `127.0.0.1:9000` 访问开发服务器。Cookie 过期后需要更新该值。启用固定 Cookie 时，所有账号的瓦片请求都跳过持久缓存，避免将代理账号的水印归入当前用户或公共目录。
 
 ### 标签页恢复后重新加载
 

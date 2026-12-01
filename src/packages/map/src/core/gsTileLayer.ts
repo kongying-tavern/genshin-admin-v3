@@ -8,13 +8,13 @@ export class GSTileLayer extends TileLayer<TileData | null, GSTileLayerProps> {
   static layerName = 'GenshinTileLayer'
 
   constructor(props: GSTileLayerProps) {
-    const { code, extension, size, tilesOffset = [0, 0] } = props
+    const { code, extension, session, size, tilesOffset = [0, 0] } = props
     const [[xmin, ymin], [xmax, ymax]] = getTileBounds(size, tilesOffset)
 
     super({
       // 保留底图参数，供上下文恢复时由 Layer.clone() 重建切片图层。
       ...props,
-      id: `tile-layer-${code}`,
+      id: `tile-layer-${session.key}-${code}`,
       data: undefined,
       tileSize: 256,
       minZoom: -3, // 固定值，对应服务端存储底图的 level 10
@@ -22,13 +22,13 @@ export class GSTileLayer extends TileLayer<TileData | null, GSTileLayerProps> {
       maxCacheByteSize: Number.MAX_SAFE_INTEGER,
       maxCacheSize: Number.MAX_SAFE_INTEGER,
       extent: [xmin, ymax, xmax, ymin],
-      getTileData: ({ index, signal }) => loadTile(code, extension, index, signal),
+      getTileData: ({ index, signal }) => loadTile(code, extension, index, session, signal),
       renderSubLayers: props => {
         if (!props.data) return null
         const { url, image } = props.data
         const [[xmin, ymin], [xmax, ymax]] = props.tile.boundingBox
         return new BitmapLayer({
-          id: url,
+          id: `tile-${session.key}-${url}`,
           image,
           bounds: [xmin, ymax, xmax, ymin],
         })

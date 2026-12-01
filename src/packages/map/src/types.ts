@@ -1,6 +1,7 @@
 import type { DeckProps, IconLayerProps, OrthographicView, OrthographicViewState } from 'deck.gl'
 import type { AreaVo, MarkerLinkageVo, MarkerVo } from '@/api/alova/globals'
 import type { AreaTagTuple } from '@/configs'
+import type { TileSession } from './utils/tileCacheScope'
 
 type OrthographicViewMapProps = DeckProps<OrthographicView>
 
@@ -39,6 +40,8 @@ export interface GenshinMapViewState extends OrthographicViewState {
 }
 
 export interface GSTileLayerProps {
+  session: TileSession
+
   /** 底图标识 */
   code: string
 
