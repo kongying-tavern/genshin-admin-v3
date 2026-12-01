@@ -1,6 +1,4 @@
-import type { MessageHandler } from 'element-plus'
 import type { SysRoleVo, SysUserVo } from '@/api/alova/globals'
-import { ElMessage } from 'element-plus'
 import { camelCase } from 'lodash'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { defer, lastValueFrom, retry } from 'rxjs'
@@ -130,19 +128,15 @@ export const useUserStore = defineStore('global-user', () => {
     return userInfo.value !== null && auth.value.userId === userInfo.value.id
   })
 
-  const logoutMessageHandler = shallowRef<MessageHandler>()
-
   const login = async (form: OauthAPI.SysTokenVO) => {
     const authData = await Oauth.oauth.token(form)
     setAuth(authData)
-    logoutMessageHandler.value?.close()
     return authData
   }
 
   const clearLoginState = () => {
     auth.value = {}
     userInfo.value = null
-    logoutMessageHandler.value?.close()
   }
 
   const validateToken = () => {
@@ -156,15 +150,6 @@ export const useUserStore = defineStore('global-user', () => {
     if (!auth.value.accessToken) return
     beforeLogout.trigger()
     clearLoginState()
-    logoutMessageHandler.value = ElMessage({
-      type: 'warning',
-      message: '已退出',
-      duration: 10 * 1000,
-      showClose: true,
-      onClose: () => {
-        logoutMessageHandler.value = undefined
-      },
-    })
   }
 
   onFetchInfoError(err => {
