@@ -14,7 +14,7 @@ export class GSTileLayer extends TileLayer<TileData | null, GSTileLayerProps> {
     super({
       // 保留底图参数，供上下文恢复时由 Layer.clone() 重建切片图层。
       ...props,
-      id: `tile-layer-${session.key}-${code}`,
+      id: `tile-layer-${session.key}-${encodeURIComponent(code)}/${extension ?? 'png'}`,
       data: undefined,
       tileSize: 256,
       minZoom: -3, // 固定值，对应服务端存储底图的 level 10

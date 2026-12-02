@@ -1,4 +1,11 @@
-const tilePath = /^(.*)\/tiles_([^/]+)\/-?\d+\/-?\d+_-?\d+\.[a-zA-Z0-9][a-zA-Z0-9._-]*$/
+const tilePath = /^(.*)\/tiles_([^/]+)\/-?\d+\/-?\d+_-?\d+\.([^/]+)$/
+const tileExtension = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
+
+export const isCacheableTileResource = (code: string, extension: string) =>
+  typeof code === 'string'
+  && Boolean(code.trim())
+  && typeof extension === 'string'
+  && tileExtension.test(extension)
 
 export const normalizeTileBase = (base: string, reference = globalThis.location?.href): string => {
   if (!base) throw new TypeError('未配置瓦片资源地址')
@@ -23,7 +30,7 @@ export const parseTileUrl = (value: string | URL): { base: string; code: string 
     const url = typeof value === 'string' ? new URL(value) : value
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
     const path = url.pathname.match(tilePath)
-    if (!path) return null
+    if (!path || !tileExtension.test(path[3])) return null
     return {
       base: url.origin + path[1].replace(/\/+$/, ''),
       code: decodeURIComponent(path[2]),

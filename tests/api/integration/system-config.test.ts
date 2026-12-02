@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { isEqual } from 'lodash'
+import { assert, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getSystemConfig } from '@/api/config'
+import { isCacheableTileResource } from '@/packages/map/src/utils/tileUrl'
+import { getTileResourceDigest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
 import {
   isBz2Archive,
   probeSystemConfigArchive,
@@ -87,11 +90,13 @@ vi.mock('@/worker/zip.worker?worker', () => {
 })
 
 const enabled = await probeSystemConfigArchive()
+const skipUnavailable = !enabled && import.meta.env.MODE !== 'development'
 
-describe.skipIf(!enabled)('集成：系统订阅配置归档', () => {
+describe.skipIf(skipUnavailable)('集成：系统订阅配置归档', () => {
   let Zip: (typeof import('@/utils/Zip'))['Zip']
 
   beforeAll(async () => {
+    assert(enabled, '开发环境的订阅配置归档不可访问，无法验证真实底图')
     ;({ Zip } = await import('@/utils/Zip'))
   })
 
@@ -131,12 +136,12 @@ describe.skipIf(!enabled)('集成：系统订阅配置归档', () => {
   it('包含后台依赖的核心配置项', async () => {
     const config = await loadConfig()
 
-    // 底图：地区切换、瓦片地址与视口初始化都依赖 base0
-    const baseTile = config.tiles?.['提瓦特-base0']
-    expect(baseTile).toBeTypeOf('object')
-    expect(baseTile?.code).toBeTypeOf('string')
-    expect(baseTile?.name).toBeTypeOf('string')
-    expect(baseTile?.size).toHaveLength(2)
+    // 地区切换需要具名底图，瓦片地址和可见边界取自该地区解析后的配置。
+    const formal = resolveSystemConfigTiles(config, false)
+    const renderable = [...formal.values()].some(({ config: { tile }, bounds }) =>
+      Boolean(bounds && tile.name?.trim() && isCacheableTileResource(tile.code, tile.extension)),
+    )
+    expect(renderable, '正式配置缺少具名、有边界且能请求瓦片的地区底图').toBe(true)
 
     // 插件：叠加层与 marker extra 均从这里取值
     const pluginEntries = Object.entries(config.plugins ?? {})
@@ -152,6 +157,38 @@ describe.skipIf(!enabled)('集成：系统订阅配置归档', () => {
     expect(config.editor).toBeTypeOf('object')
   })
 
+  it('非主图瓦片资源换版会改变 Beta 清单，共享地区和展示字段保持清单稳定', async () => {
+    const config = await loadConfig()
+    const resolved = resolveSystemConfigTiles(config, true)
+    const mainCodes = [
+      config.tiles?.['提瓦特-base0']?.code,
+      config.tilesBeta?.['提瓦特-base0']?.code,
+    ]
+    const otherArea = [...resolved].find(([, area]) => {
+      const { code, extension } = area.config.tile
+      return area.bounds && !mainCodes.includes(code) && isCacheableTileResource(code, extension)
+    })
+    assert(otherArea, '订阅配置缺少可渲染的非主图资源，无法验证独立底图换版')
+    const [areaCode, area] = otherArea
+    const { tile } = area.config
+    const original = getTileResourceDigest(resolved)
+    assert(original, '订阅配置没有可缓存的底图资源')
+
+    // 仅覆盖内存中的 Beta 配置，复用真实地区、模板和正式底图。
+    const digestWith = (overrides: NonNullable<DTO.DadianJSON['tilesBeta']>) => {
+      const tilesBeta = { ...config.tilesBeta, ...overrides }
+      return getTileResourceDigest(resolveSystemConfigTiles({ ...config, tilesBeta }, true))
+    }
+    const current = config.tilesBeta?.[areaCode]
+    const alternateCode = `test-${crypto.randomUUID()}`
+    const updated = digestWith({ [areaCode]: { ...current, code: alternateCode } })
+    expect(updated).toMatch(/^[0-9a-f]{32}$/)
+    expect(updated).not.toBe(original)
+    expect(digestWith({ [areaCode]: { ...current, name: `${tile.name}（测试）` } })).toBe(original)
+    const alias = `A:ALIAS:${crypto.randomUUID()}`
+    expect(digestWith({ [alias]: { code: tile.code, extension: tile.extension } })).toBe(original)
+  })
+
   it.skipIf(!isBz2Archive)('明文 JSON 与 bz2 归档内容一致', async () => {
     const config = await loadConfig()
 
@@ -159,6 +196,6 @@ describe.skipIf(!enabled)('集成：系统订阅配置归档', () => {
     expect(res.ok).toBe(true)
 
     const json = (await res.json()) as DTO.DadianJSON
-    expect(json).toEqual(config)
+    expect(isEqual(json, config), '明文配置与归档解压内容应一致').toBe(true)
   })
 })

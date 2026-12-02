@@ -21,6 +21,14 @@ vi.mock('@/packages/map/src/core', () => ({
   },
 }))
 
+it('同一会话内切换底图格式会重建图层，默认格式与 png 共用图层标识', () => {
+  const session = { key: '1', private: false, scope: null, signal: new AbortController().signal }
+  const layer = (extension?: string) =>
+    new GSTileLayer({ code: 'test', session, size: [512, 512], extension })
+  expect(layer().id).toBe(layer('png').id)
+  expect(layer('jpg').id).not.toBe(layer('png').id)
+})
+
 it('WebGL 恢复后只更换画布和渲染实例，沿用最新视口和图层配置', async () => {
   const session = { key: '1', private: false, scope: null, signal: new AbortController().signal }
   const tile = new GSTileLayer({ code: 'test', session, size: [512, 1024], tilesOffset: [16, 32] })

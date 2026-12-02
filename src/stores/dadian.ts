@@ -5,6 +5,7 @@ import { validateDadianJSON } from '@/configs'
 import { cache } from '@/database'
 import { Zip } from '@/utils'
 import { useAccessStore } from './access'
+import { getTileResourceDigest, resolveSystemConfigTiles } from './systemConfigTiles'
 import { useUserStore } from './user'
 
 const getDigest = async (data: ArrayBuffer) => {
@@ -62,6 +63,26 @@ export const useDadianStore = defineStore('system-config', () => {
     formal: raw.value.tiles?.['提瓦特-base0']?.code,
     beta: accessStore.hasBeta ? raw.value.tilesBeta?.['提瓦特-base0']?.code : undefined,
   }))
+  const hasBetaTiles = computed(
+    () => accessStore.hasBeta && Object.keys(raw.value.tilesBeta ?? {}).length > 0,
+  )
+  const formalTileConfigs = computed(() => resolveSystemConfigTiles(raw.value, false))
+  const resolvedTileConfigs = computed(() =>
+    hasBetaTiles.value ? resolveSystemConfigTiles(raw.value, true) : formalTileConfigs.value,
+  )
+  const formalDigest = computed(() => getTileResourceDigest(formalTileConfigs.value))
+  const tileCacheVersion = computed(() => {
+    // 兼容原发布流程在同路径换图时更新 base0；独立底图可以没有这个标识。
+    const formal = [formalDigest.value, tileVersions.value.formal?.trim() || null]
+    if (!hasBetaTiles.value) {
+      return formalDigest.value && JSON.stringify(['resources-v1', formal])
+    }
+    // 私有瓦片也可能取自正式图源，两份清单均参与换版。
+    const betaDigest = getTileResourceDigest(resolvedTileConfigs.value)
+    const beta = [betaDigest, tileVersions.value.beta?.trim() || null]
+    return betaDigest && JSON.stringify(['resources-v1', formal, beta])
+  })
+
   const meta = computed(() => {
     const formal = tileVersions.value.formal ?? '-NA-'
     const beta = tileVersions.value.beta ?? '-NA-'
@@ -163,6 +184,9 @@ export const useDadianStore = defineStore('system-config', () => {
   return {
     raw,
     tileVersions,
+    hasBetaTiles,
+    resolvedTileConfigs,
+    tileCacheVersion,
     meta,
     nameCardList,
     nameCardMap,

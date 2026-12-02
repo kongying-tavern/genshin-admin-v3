@@ -1,7 +1,9 @@
 import type { AreaAdditionalConfig } from '@/configs/areas'
+import { md5 } from 'js-md5'
 import { defaultsDeep, get, merge } from 'lodash'
 import { AREA_ADDITIONAL_CONFIG_MAP } from '@/configs/areas'
 import { getTileBounds, toMapCoordinate } from '@/packages/map/src/utils/mapCoordinates'
+import { isCacheableTileResource } from '@/packages/map/src/utils/tileUrl'
 
 export interface TileInfo extends Required<
   Pick<DTO.TileConfig, 'code' | 'name' | 'extension' | 'tilesOffset' | 'size' | 'center'>
@@ -35,6 +37,22 @@ export interface ResolvedAreaTileConfig {
   bounds: DTO.OverlayBounds | null
   sources: Record<TileConfigField, string[]>
   fragments: TileConfigFragment[]
+}
+
+/** 按实际请求的底图编码和扩展名去重，地区别名共享一份资源。 */
+export const getTileResourceDigest = (
+  resolvedTiles: ReadonlyMap<string, ResolvedAreaTileConfig>,
+): string | null => {
+  const resources = new Set<string>()
+  for (const { config } of resolvedTiles.values()) {
+    const { code, extension } = config.tile
+    const fileExtension = extension ?? 'png'
+    if (isCacheableTileResource(code, fileExtension)) {
+      resources.add(JSON.stringify([code, fileExtension]))
+    }
+  }
+  if (!resources.size) return null
+  return md5(JSON.stringify([...resources].sort()))
 }
 
 const DEFAULT_SOURCE = '代码默认值'

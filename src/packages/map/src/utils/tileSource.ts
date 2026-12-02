@@ -3,7 +3,7 @@ import { md5 } from 'js-md5'
 import { reportTileAuthLost } from './tileAuth'
 import { isCacheableTileResponse, openTileCache } from './tileCache'
 import { tileCacheAllowed, tileCacheEpoch, waitForTileWorker } from './tileServiceWorker'
-import { normalizeTileBase, tileUrl } from './tileUrl'
+import { isCacheableTileResource, normalizeTileBase, tileUrl } from './tileUrl'
 
 const ZOOM_MAPPING = 13
 
@@ -68,7 +68,8 @@ export const createTileSource = (
       const fileExtension = extension ?? 'png'
       // 图层使用规范化的资源 URL；代理地址和 HTTP 缓存版本仅用于网络请求。
       const url = tileUrl(base, code, level, x, y, fileExtension)
-      const scope = usesFixedCookie ? null : session.scope
+      const scope =
+        !usesFixedCookie && isCacheableTileResource(code, fileExtension) ? session.scope : null
       const cache = scope ? openTileCache({ base, code, level, url, scope }) : null
 
       if (cache) {

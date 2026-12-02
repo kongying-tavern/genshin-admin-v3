@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from 'vitest'
-import { resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
+import { getTileResourceDigest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
 
 describe('地区底图配置解析', () => {
   it('区分点位原点、视口中心和瓦片边界，并保留引用模板原文', () => {
@@ -135,5 +135,72 @@ describe('地区底图配置解析', () => {
         { path: 'tiles["A:MD:REGION"]', kind: 'template' },
       ],
     })
+  })
+})
+
+describe('地区底图资源摘要', () => {
+  const digest = (tiles: DTO.DadianJSON['tiles']) =>
+    getTileResourceDigest(resolveSystemConfigTiles({ tiles }, false))
+
+  it('使用地区继承和 Beta 覆盖后实际生效的底图编码和扩展名', () => {
+    const areaCode = 'A:SIMULANKA:MAIN'
+    const config: DTO.DadianJSON = {
+      tiles: {
+        [areaCode]: { extend: '希穆兰卡-base' },
+        '希穆兰卡-base': { code: 'simulanka', extension: 'png' },
+      },
+      tilesBeta: {
+        [areaCode]: { extension: 'webp' },
+        '希穆兰卡-base': { code: 'simulanka-beta', extension: 'jpg' },
+      },
+    }
+    const formal = getTileResourceDigest(resolveSystemConfigTiles(config, false))
+    const beta = getTileResourceDigest(resolveSystemConfigTiles(config, true))
+    expect(formal).toBe(digest({ [areaCode]: { code: 'simulanka' } }))
+    expect(beta).toMatch(/^[0-9a-f]{32}$/)
+    expect(beta).toBe(digest({ [areaCode]: { code: 'simulanka-beta', extension: 'webp' } }))
+    expect(beta).not.toBe(digest({ [areaCode]: { code: 'simulanka-beta', extension: 'jpg' } }))
+    expect(beta).not.toBe(digest({ [areaCode]: { code: 'simulanka', extension: 'webp' } }))
+  })
+
+  it('资源顺序、视口及未引用模板不影响摘要，移除独立资源会换版', () => {
+    const first = 'A:MD:MAIN'
+    const second = 'A:SIMULANKA:MAIN'
+    const maps = { [first]: { code: 'overworld' }, [second]: { code: 'summer' } }
+    const original = digest(maps)
+    expect(
+      digest({
+        [second]: { code: 'summer', settings: { zoom: -2, center: [3, 2] } },
+        [first]: { code: 'overworld', name: '新名称', center: [5, 1], size: [512, 512] },
+        未引用模板: { code: 'unused' },
+      }),
+    ).toBe(original)
+    expect(digest({ [first]: maps[first] })).not.toBe(original)
+  })
+
+  it('增减共用底图的地区不影响摘要，相同编码的不同扩展名仍是独立资源', () => {
+    const original = { 'A:MD:MAIN': { code: 'overworld' } }
+    const alias = { 'A:LY:MAIN': { code: 'overworld', extension: 'png' } }
+    const both = digest({ ...original, ...alias })
+    expect(both).toBe(digest(original))
+    expect(both).toBe(digest(alias))
+    const alternate = { 'A:LY:MAIN': { code: 'overworld', extension: 'webp' } }
+    const withAlternate = digest({ ...original, ...alternate })
+    expect(withAlternate).not.toBe(digest(original))
+    expect(withAlternate).not.toBe(digest(alternate))
+  })
+
+  it('保留 URL 中的编码值，忽略无有效编码或扩展名的条目', () => {
+    const invalid = {
+      'A:BLANK': { code: '  ' },
+      'A:MISSING': { extend: '不存在的模板' },
+      'A:PATH': { code: 'test', extension: 'part/png' },
+      孤立模板: { code: 'unused' },
+    }
+    expect(digest({})).toBeNull()
+    expect(digest(invalid)).toBeNull()
+    const area = { 'A:VALID': { code: 'map' } }
+    expect(digest({ ...invalid, ...area })).toBe(digest(area))
+    expect(digest({ 'A:VALID': { code: ' map ' } })).not.toBe(digest(area))
   })
 })

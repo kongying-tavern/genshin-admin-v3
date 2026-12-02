@@ -325,6 +325,28 @@ describe('底图瓦片来源', () => {
     expect(beforeWrite).toHaveBeenCalledOnce()
   })
 
+  it('扩展名含查询串的瓦片只回源，保留同路径的有效 Beta 缓存', async () => {
+    const scope = { owner: 'user-1', version: 'beta' }
+    const privateSession = makeSession(scope)
+    await maintain(base, scope)
+    await load('simulanka', 'png', index, privateSession)
+    fetchTile.mockClear().mockResolvedValue(response('variant'))
+
+    const variant = await load('simulanka', 'png?variant=1', index, privateSession)
+    expect(variant?.byteLength).toBe(7)
+    expect(fetchTile).toHaveBeenCalledExactlyOnceWith(
+      `${base}/tiles_simulanka/10/-1_2.png?variant=1`,
+      expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
+    )
+    expect(beforeWrite).toHaveBeenCalledOnce()
+
+    fetchTile.mockRejectedValue(new Error('断网'))
+    await expect(load('simulanka', 'png?variant=1', index, privateSession)).resolves.toBeNull()
+    await expect(load('simulanka', 'png', index, privateSession)).resolves.toMatchObject({
+      byteLength: 5,
+    })
+  })
+
   it('OPFS 不可用和写盘失败都可返回网络图片', async () => {
     vi.stubGlobal('navigator', {})
     await expect(load('twt', undefined, index, session)).resolves.toMatchObject({ url })

@@ -2,25 +2,16 @@ import type { TileCacheScope, TileSession } from '@/packages/map/src/utils/tileC
 import { defineStore } from 'pinia'
 import { maintainTileCache } from '@/packages/map/src/utils/tileCache'
 import { onTileWorkerReady } from '@/packages/map/src/utils/tileServiceWorker'
-import { useAccessStore } from './access'
 import { useDadianStore } from './dadian'
 import { useUserStore } from './user'
 
 /** 主地图和选址小地图共享瓦片会话，各自持有自己的位图。 */
 export const useTileSessionStore = defineStore('tile-session', () => {
   const user = useUserStore()
-  const access = useAccessStore()
   const config = useDadianStore()
   const session = shallowRef<TileSession | null>(null)
   const userId = computed(() => (user.isLogin ? user.info?.id : undefined))
-  const isPrivate = computed(
-    () =>
-      userId.value !== undefined
-      && access.hasBeta
-      && Object.keys(config.raw.tilesBeta ?? {}).length > 0,
-  )
-  const publicCode = computed(() => config.tileVersions.formal?.trim())
-  const betaCode = computed(() => (isPrivate.value ? config.tileVersions.beta?.trim() : undefined))
+  const isPrivate = computed(() => userId.value !== undefined && config.hasBetaTiles)
   let previousOwner: string | undefined
   let queue = Promise.resolve()
   let controller = new AbortController()
@@ -36,8 +27,8 @@ export const useTileSessionStore = defineStore('tile-session', () => {
   }
 
   watch(
-    [userId, isPrivate, publicCode, betaCode],
-    ([id, privateTiles, formal, testing]) => {
+    [userId, isPrivate, () => config.tileCacheVersion],
+    ([id, privateTiles, version]) => {
       controller.abort()
       controller = new AbortController()
       const { signal } = controller
@@ -46,10 +37,9 @@ export const useTileSessionStore = defineStore('tile-session', () => {
       const owner = privateTiles ? `user-${id}` : 'public'
       const retired = previousOwner !== owner ? previousOwner : undefined
       previousOwner = privateTiles ? owner : undefined
-      const versions = privateTiles ? [formal, testing] : [formal]
       const scope =
-        id !== undefined && versions.every(Boolean) && !import.meta.env.TILE_PROXY_FIXED_COOKIE
-          ? { owner, version: JSON.stringify(versions) }
+        id !== undefined && version && !import.meta.env.TILE_PROXY_FIXED_COOKIE
+          ? { owner, version }
           : null
 
       // 串行完成上一用户的清理。快速切回同一账号时，旧清理不会删掉刚启用的目录。

@@ -1,26 +1,20 @@
 import type { AreaTileConfig } from './systemConfigTiles'
-import { acceptHMRUpdate, defineStore } from 'pinia'
+import { acceptHMRUpdate, defineStore, storeToRefs } from 'pinia'
 import { areaTags, groupAreaTags } from '@/configs'
 import { toMapCoordinate } from '@/packages/map/src/utils/mapCoordinates'
-import { useAccessStore, useArchiveStore, useAreaStore, useDadianStore } from '@/stores'
-import { resolveSystemConfigTiles } from './systemConfigTiles'
+import { useArchiveStore, useAreaStore, useDadianStore } from '@/stores'
 
 export type { AreaTileConfig, TileInfo } from './systemConfigTiles'
 
 /** 底图 */
 export const useTileStore = defineStore('global-map-tile', () => {
   const areaStore = useAreaStore()
-  const accessStore = useAccessStore()
-  const dadianStore = useDadianStore()
+  const { resolvedTileConfigs } = storeToRefs(useDadianStore())
   const archiveStore = useArchiveStore()
 
   const areaCode = computed(() => {
     return archiveStore.preference['markerFilter.state.areaCode']
   })
-
-  const resolvedTileConfigs = computed(() =>
-    resolveSystemConfigTiles(dadianStore.raw, accessStore.hasBeta),
-  )
 
   /**
    * @key 表示地区 code
