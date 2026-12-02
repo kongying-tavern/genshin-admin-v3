@@ -464,6 +464,8 @@ await __MAP_AI__.call('datasets.update', { key: 'marker' }) // E_FORBIDDEN
 
 ## 11. 扩展方式
 
+业务组件通过轻量的 `bindings` 注册句柄。注册表只依赖桥接类型和序列化逻辑，不能反向导入 store 或组件。安装器按需加载命令、快照和静态句柄。桥接内部使用具体模块路径导入业务实现，避免从组件总入口引入整棵依赖树。[注册表](../src/ai/bindings.ts) · [安装器](../src/ai/install.ts)
+
 新增一个页面句柄：
 
 ```ts
@@ -503,7 +505,11 @@ const unbind = registerForm({
 onUnmounted(unbind)
 ```
 
-新增命令：在 `src/ai/commands/*.ts` 中追加带 `id/title/description/params/handler` 的命令，并在 `src/ai/commands/index.ts` 注册。写命令必须声明 `access: 'write'`。
+新增命令时声明参数、返回值、示例与访问级别，在命令组装入口注册。写命令必须声明 `access: 'write'`，业务权限沿用页面检查。表单应声明只读和敏感字段。批量调用点位写入、提交表单或修改存档前，先确认目标环境。[命令组装](../src/ai/commands/index.ts) · [表单注册示例](../src/components/MarkerModifyer/MarkerEditor.vue)
+
+管理窗口复用侧栏定义的业务 key 和权限。设置页签同步维护可选键和组件，数据集状态从共用的注册表提供给数据库页和桥接。[窗口定义](../src/components/AppSiderMenu/windowOptions.ts) · [页签键](../src/components/AppSettings/sectionKeys.ts) · [设置组件](../src/components/AppSettings/AppSettings.vue) · [数据集状态](../src/stores/datasetStatus.ts)
+
+修改能力后，更新本文和对应单测。浏览器中按第 10 节验证登录、快照和受影响句柄，再以只读模式验证写命令返回 `E_FORBIDDEN`。生产构建在没有显式开启桥接时，`window.__MAP_AI__` 和 `data-ai-bridge` 都应缺省。[桥接单测](../tests/ai/)
 
 ## 12. 排障
 
