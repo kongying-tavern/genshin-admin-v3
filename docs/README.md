@@ -7,6 +7,7 @@
 
 ## 已实现的架构
 
+- [启动与内嵌资源](./architecture/app-startup.md) · 首屏、配置和地图就绪的顺序，以及 WASM 的预热和缓存。
 - [地图工作区与窗口](./architecture/app-window.md) · 窗口所有者、焦点、布局和关闭生命周期。
 - [地图配置查看器](./architecture/map-system-config-viewer.md) · 按地区核对配置来源、生效值和坐标。
 - [地图实体同步](./architecture/map-entity-sync.md) · 按账号和可见范围保存点位、物品与关联的本地基线。

@@ -42,6 +42,7 @@ import {
 import {
   useAccessStore,
   useArchiveStore,
+  useDadianStore,
   useItemStore,
   useMarkerStore,
   useMapStateStore,
@@ -57,6 +58,7 @@ const tileStore = useTileStore()
 const userStore = useUserStore()
 const accessStore = useAccessStore()
 const archiveStore = useArchiveStore()
+const dadianStore = useDadianStore()
 const preferenceStore = usePreferenceStore()
 const shortcutStore = useShortcutStore()
 const mapStateStore = useMapStateStore()
@@ -75,7 +77,8 @@ const mapDataStatus = computed(() => {
 // ================ 地图状态 ================
 const genshinDeck = shallowRef<GenshinMap | null>(null)
 // 底图鉴权失效或未登录时卸载 Deck，避免持续请求只返回 401 的瓦片
-const { renderable: mapRenderable } = useMapRenderGate()
+const { renderable: mapAuthReady } = useMapRenderGate()
+const mapRenderable = computed(() => mapAuthReady.value && Boolean(tileStore.currentTileConfig))
 watch(mapRenderable, renderable => {
   // Deck 卸载后不能再把已 finalize 的实例交给准星和右键菜单
   if (!renderable) genshinDeck.value = null
@@ -289,12 +292,17 @@ onMounted(() => {
       />
 
       <div v-else class="map-placeholder" role="status">
-        <p>
-          {{ userStore.isLogin ? '底图鉴权已失效，地图已暂停渲染' : '登录后加载底图' }}
-        </p>
-        <el-button v-if="userStore.isLogin" size="small" @click="userStore.logout()">
-          重新登录
-        </el-button>
+        <p v-if="!userStore.isLogin">登录后加载底图</p>
+        <template v-else-if="!mapAuthReady">
+          <p>底图鉴权已失效，地图已暂停渲染</p>
+          <el-button size="small" @click="userStore.logout()">重新登录</el-button>
+        </template>
+        <template v-else-if="dadianStore.status === 'error'">
+          <p>地图配置加载失败</p>
+          <el-button size="small" @click="dadianStore.update()">重试</el-button>
+        </template>
+        <p v-else-if="dadianStore.status === 'ready'">当前地区没有可用的底图</p>
+        <p v-else>正在加载地图配置</p>
       </div>
 
       <MapPointerCrosshair

@@ -3,6 +3,7 @@ import path from 'node:path'
 import Vue from '@vitejs/plugin-vue'
 import AutoImport from 'unplugin-auto-import/vite'
 import { defineConfig } from 'vitest/config'
+import { embeddedAssets } from './plugins/embedded-assets.ts'
 
 /**
  * Vitest 独立配置
@@ -18,6 +19,7 @@ import { defineConfig } from 'vitest/config'
 
 /** 与应用保持一致，提供 .vue 编译与自动导入能力 */
 const createPlugins = (): Plugin[] => [
+  embeddedAssets(),
   Vue({
     script: {
       defineModel: true,

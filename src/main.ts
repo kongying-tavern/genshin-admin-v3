@@ -10,6 +10,7 @@ import { createLogger, createPWA, customPaint, ElementIcons } from '@/plugin'
 import { router } from '@/router'
 import { useArchiveStore, useBroadcastStore, useDadianStore, useUserStore } from '@/stores'
 import { startMapEntitySync } from '@/stores/mapEntitySync/start'
+import { Zip } from '@/utils/Zip'
 import App from './App.vue'
 // 与迁移前 Tailwind 的样式顺序保持一致：preflight/reset、工具类、主题覆盖
 import '@unocss/reset/tailwind.css'
@@ -31,6 +32,8 @@ void (async () => {
   const container = '#app'
 
   try {
+    if (!window.isSecureContext) throw new Error('网站处于非安全上下文中，Web 应用无法正常运行。')
+
     const pinia = createPinia()
     const app = createApp(App)
     const windows = new WindowContext()
@@ -46,11 +49,25 @@ void (async () => {
       .use(ElementIcons)
       .use(router)
     useBroadcastStore().init()
-    await useUserStore().init()
-    await useDadianStore().init()
-    await useArchiveStore().init()
-    app.runWithContext(startMapEntitySync)
+    await Promise.all([
+      router.isReady(),
+      useUserStore()
+        .init()
+        .then(() => useArchiveStore(pinia).init()),
+    ])
     app.mount(container)
+
+    const dadianStore = useDadianStore(pinia)
+    // 先给页面一次绘制机会，再并行加载归档和解压所用的 WASM。
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        void Zip.preloadWasm().catch(() => {
+          // 真正解压时可重试预载失败的请求。
+        })
+        void dadianStore.init()
+        app.runWithContext(startMapEntitySync)
+      })
+    })
 
     if (bridgeMode.mode !== 'off') {
       void import('@/ai/install')

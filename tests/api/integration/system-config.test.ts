@@ -1,8 +1,9 @@
+import { webcrypto } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { isEqual } from 'lodash'
-import { assert, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getSystemConfig } from '@/api/config'
 import { isCacheableTileResource } from '@/packages/map/src/utils/tileUrl'
 import { getTileResourceManifest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
@@ -60,8 +61,9 @@ const decompressBz2 = async (data: Uint8Array) => {
 vi.mock('@/database', () => ({
   cache: {
     file: {
-      // 命中本地缓存，跳过 wasm 的下载
-      get: async () => ({ buffer: wasmBinary, name: '7zz.wasm' }),
+      // 由加载器校验旧缓存内容，跳过 wasm 的下载。
+      get: async (name: string) =>
+        name === '7zz.wasm' ? { buffer: Uint8Array.from(wasmBinary).buffer, name } : undefined,
       put: async () => {},
     },
   },
@@ -97,8 +99,11 @@ describe.skipIf(skipUnavailable)('集成：系统订阅配置归档', () => {
 
   beforeAll(async () => {
     assert(enabled, '开发环境的订阅配置归档不可访问，无法验证真实底图')
+    vi.stubGlobal('crypto', webcrypto)
     ;({ Zip } = await import('@/utils/Zip'))
   })
+
+  afterAll(() => vi.unstubAllGlobals())
 
   /** 按归档地址后缀选择解压或直接解析 */
   const loadConfig = async () => {

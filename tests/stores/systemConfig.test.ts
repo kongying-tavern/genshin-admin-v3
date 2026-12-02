@@ -27,7 +27,8 @@ const mocks = vi.hoisted(() => ({
 
 /** 可切换角色的登录态替身 */
 const userSession = vi.hoisted(() => ({
-  info: { roleId: 1 } as { roleId?: number },
+  isLogin: true,
+  info: { id: 1, roleId: 1 } as { id?: number; roleId?: number },
 }))
 
 const accessSession = vi.hoisted(() => ({
@@ -91,7 +92,8 @@ describe('系统订阅配置 store', () => {
 
   beforeEach(async () => {
     setActivePinia(createPinia())
-    userSession.info = reactive({ roleId: 1 })
+    userSession.isLogin = true
+    userSession.info = reactive({ id: 1, roleId: 1 })
     accessSession.state = reactive({ hasBeta: true })
 
     mocks.getSystemConfig.mockReset().mockResolvedValue(rawBuffer())
@@ -120,14 +122,42 @@ describe('系统订阅配置 store', () => {
     expect(store.meta).toEqual({ digest: expectedDigest, version: 'twt702 / twt703' })
   })
 
-  it('重复初始化不会重复发起请求', async () => {
+  it('等到启动加载后才请求，且并发初始化只发起一次请求', async () => {
     const store = useDadianStore()
+    userSession.info.roleId = 2
+    await nextTick()
+    expect(store.status).toBe('idle')
+    expect(mocks.getSystemConfig).not.toHaveBeenCalled()
 
-    await store.init()
+    const pending = Promise.withResolvers<ArrayBuffer>()
+    mocks.getSystemConfig.mockReturnValueOnce(pending.promise)
+    const first = store.init()
+    const second = store.init()
+    expect(store.status).toBe('loading')
+    expect(mocks.getSystemConfig).toHaveBeenCalledTimes(1)
+    pending.resolve(rawBuffer())
+    await Promise.all([first, second])
     await store.init()
 
+    expect(store.status).toBe('ready')
     expect(mocks.getSystemConfig).toHaveBeenCalledTimes(1)
     expect(mocks.decompressAs).toHaveBeenCalledTimes(1)
+  })
+
+  it('解压线程接管归档缓冲区前对原始字节计算摘要', async () => {
+    const archive = rawBuffer()
+    mocks.getSystemConfig.mockResolvedValueOnce(archive)
+    mocks.decompressAs.mockImplementationOnce(async (bytes: Uint8Array) => {
+      structuredClone(bytes, { transfer: [bytes.buffer] })
+      return defaultConfig
+    })
+
+    const store = useDadianStore()
+    await store.init()
+
+    expect(archive.byteLength).toBe(0)
+    expect(store.status).toBe('ready')
+    expect(mocks.put).toHaveBeenCalledWith({ digest: expectedDigest, json: defaultConfig })
   })
 
   it('名片列表与索引来自 application.nameCard', async () => {
@@ -298,17 +328,59 @@ describe('系统订阅配置 store', () => {
     })
   })
 
-  it('请求失败时保持空配置，且不写入缓存', async () => {
-    mocks.getSystemConfig.mockRejectedValue(new Error('network down'))
+  it('切换同角色账号时撤下旧配置，忽略上一账号迟到的响应', async () => {
+    const store = useDadianStore()
+    await store.init()
+
+    const oldRequest = Promise.withResolvers<ArrayBuffer>()
+    const newRequest = Promise.withResolvers<ArrayBuffer>()
+    mocks.getSystemConfig
+      .mockReturnValueOnce(oldRequest.promise)
+      .mockReturnValueOnce(newRequest.promise)
+    const oldUpdate = store.update()
+    expect(store.raw).toEqual(defaultConfig)
+
+    userSession.info.id = 2
+    expect(store.raw).toEqual({})
+    expect(store.status).toBe('loading')
+    oldRequest.resolve(rawBuffer())
+    await oldUpdate
+    expect(store.raw).toEqual({})
+    expect(mocks.getSystemConfig).toHaveBeenCalledTimes(3)
+    expect(mocks.decompressAs).toHaveBeenCalledTimes(1)
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+
+    newRequest.reject(new Error('network down'))
+    await vi.waitFor(() => expect(store.status).toBe('error'))
+    expect(store.raw).toEqual({})
+  })
+
+  it('同一会话刷新失败时保留已有配置', async () => {
+    const store = useDadianStore()
+    await store.init()
+    mocks.getSystemConfig.mockRejectedValueOnce(new Error('network down'))
+    await store.update()
+
+    expect(store.status).toBe('error')
+    expect(store.raw).toEqual(defaultConfig)
+  })
+
+  it('请求失败时保留空配置并允许重试', async () => {
+    mocks.getSystemConfig.mockRejectedValueOnce(new Error('network down'))
 
     const store = useDadianStore()
     await store.init()
 
     expect(store.raw).toEqual({})
     expect(store.meta).toEqual({ digest: '', version: '-NA- / -NA-' })
+    expect(store.status).toBe('error')
     expect(store.loading).toBe(false)
     expect(mocks.clear).not.toHaveBeenCalled()
     expect(mocks.put).not.toHaveBeenCalled()
+
+    await store.update()
+    expect(store.status).toBe('ready')
+    expect(store.raw).toEqual(defaultConfig)
   })
 
   it('解压失败时保持空配置，且不写入缓存', async () => {

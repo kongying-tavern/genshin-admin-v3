@@ -109,7 +109,9 @@ pnpm preview
 
 每次静态构建都会生成独立的构建标识，并输出到 `dist/version.json`。页面打开时、回到前台时、网络恢复时以及前台每隔 5 分钟会检查这个文件。检测到部署的构建变化后，页面提示用户保存编辑内容并自行刷新。
 
-部署时将 `version.json` 与入口 HTML 和静态资源一同发布。若需分步上传，先上传静态资源和入口 HTML，再发布 `version.json`。为版本文件设置 `Cache-Control: no-store`，为入口 HTML 设置 `Cache-Control: no-cache`，并让 CDN 遵循这两项配置。
+部署时先上传静态资源，再切换入口 HTML，最后发布 `version.json`。为版本文件设置 `Cache-Control: no-store`，为入口 HTML 设置 `Cache-Control: no-cache`，并让 CDN 遵循这两项配置。
+
+`embedded/7zip/7zz.<sha256>.wasm` 按文件内容命名。部署时返回 `Content-Type: application/wasm` 和 `Cache-Control: public, max-age=31536000, immutable`。同一个地址始终提供相同字节，缺失文件返回 404。发布新构建时保留旧版静态资源，保留时间至少覆盖回滚窗口和仍受支持的旧标签页。[启动与内嵌资源](./docs/architecture/app-startup.md)
 
 ### 地图实体同步
 

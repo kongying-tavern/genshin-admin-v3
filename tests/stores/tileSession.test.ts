@@ -46,6 +46,7 @@ beforeEach(async () => {
   user.isLogin = true
   user.info.id = 11
   access.hasBeta = true
+  decompress.mockReset().mockResolvedValue({ tiles, tilesBeta })
   maintain.mockReset().mockResolvedValue(undefined)
   onReady.mockReset().mockReturnValue(() => {})
   config = useDadianStore()
@@ -64,20 +65,28 @@ it('Beta 作用域按用户隔离，切号时先丢弃旧图层再等待目录�
   const a = store.session!
   expect(a.scope).toEqual({ owner: 'user-11', version: expect.any(String) })
   const cleanup = Promise.withResolvers<void>()
+  const newConfiguration = Promise.withResolvers<DTO.DadianJSON>()
   maintain.mockReturnValueOnce(cleanup.promise)
+  decompress.mockReturnValueOnce(newConfiguration.promise)
   user.info.id = 22
   expect(a.signal.aborted).toBe(true)
   expect(store.session).toBeNull()
   await flushPromises()
+  expect(maintain).toHaveBeenLastCalledWith(expect.anything(), null, 'user-11')
+  expect(store.session).toBeNull()
+
+  newConfiguration.resolve({ tiles, tilesBeta })
+  await vi.waitFor(() => expect(config.status).toBe('ready'))
+  expect(store.session).toBeNull()
+  cleanup.resolve()
+  await vi.waitFor(() => expect(store.session?.scope?.owner).toBe('user-22'))
+
   expect(maintain).toHaveBeenLastCalledWith(
     expect.anything(),
     { owner: 'user-22', version: a.scope!.version },
-    'user-11',
+    undefined,
   )
-  cleanup.resolve()
-  await flushPromises()
   expect(store.session?.key).not.toBe(a.key)
-  expect(store.session?.scope?.owner).toBe('user-22')
 })
 
 it('独立 Beta 底图或正式底图换版都会中止旧会话，无关配置保留当前会话', async () => {
@@ -168,9 +177,8 @@ it('快速切换时仅挂载最终账号，延迟的清理仍按顺序执行', a
   await flushPromises()
   expect(store.session).toBeNull()
   clean.resolve()
-  await flushPromises()
+  await vi.waitFor(() => expect(store.session?.scope?.owner).toBe('user-22'))
   expect(maintain).toHaveBeenCalledWith(expect.anything(), null, 'user-11')
-  expect(store.session?.scope?.owner).toBe('user-22')
 })
 
 it('没有有效底图或 OPFS 维护失败时仍以当前用户身份在线查看', async () => {

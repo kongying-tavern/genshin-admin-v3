@@ -22,20 +22,23 @@ export const useDadianStore = defineStore('system-config', () => {
   const accessStore = useAccessStore()
 
   const data = shallowRef<{ json: DTO.DadianJSON; hash: string }>({ json: {}, hash: '' })
-  const loading = ref(false)
+  const status = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const loading = computed(() => status.value === 'loading')
   let revision = 0
 
   const update = async () => {
     const requestRevision = ++revision
-    loading.value = true
+    status.value = 'loading'
 
     try {
       const archive = await getSystemConfig()
       if (requestRevision !== revision) return
+      // 解压会把归档缓冲区移交给 Worker，先对原始字节计算摘要。
+      const hash = await getDigest(archive)
+      if (requestRevision !== revision) return
       const json = await Zip.decompressAs<DTO.DadianJSON>(new Uint8Array(archive), {
         name: 'system-config',
       })
-      const hash = await getDigest(archive)
       if (requestRevision !== revision) return
 
       await cache.transaction('rw', cache.systemConfig, async () => {
@@ -44,17 +47,26 @@ export const useDadianStore = defineStore('system-config', () => {
       })
       if (requestRevision !== revision) return
       data.value = { json, hash }
+      status.value = 'ready'
       return data.value
     } catch {
       // 订阅恢复失败时保留当前可用的配置。
-    } finally {
-      if (requestRevision === revision) loading.value = false
+      if (requestRevision === revision) status.value = 'error'
     }
   }
 
   watch(
-    () => userStore.info?.roleId,
-    () => update(),
+    [
+      () => (userStore.isLogin ? userStore.info?.id : undefined),
+      () => (userStore.isLogin ? userStore.info?.roleId : undefined),
+    ],
+    () => {
+      if (status.value === 'idle') return
+      // 登录态、账号或角色变化后，上一会话的订阅或本地导入不再适用。
+      data.value = { json: {}, hash: '' }
+      void update()
+    },
+    { flush: 'sync' },
   )
 
   const raw = computed(() => data.value.json)
@@ -119,7 +131,7 @@ export const useDadianStore = defineStore('system-config', () => {
       // 本地配置生效后，忽略仍在加载的上一份订阅。
       revision++
       data.value = { json, hash }
-      loading.value = false
+      status.value = 'ready'
       ElMessage.success('加载成功')
     } catch (err) {
       if (requestRevision === revision) {
@@ -128,11 +140,10 @@ export const useDadianStore = defineStore('system-config', () => {
     }
   }
 
-  const isInit = ref(false)
-  const init = async () => {
-    if (isInit.value) return
-    await update()
-    isInit.value = true
+  let initialLoad: Promise<void> | undefined
+  const init = () => {
+    if (status.value === 'idle') initialLoad = update().then(() => undefined)
+    return initialLoad
   }
 
   const fontResources = computed(() => raw.value.editor?.fontResources ?? {})
@@ -203,6 +214,7 @@ export const useDadianStore = defineStore('system-config', () => {
     init,
     loadDadianJSON,
     update,
+    status,
     loading,
     fontResources,
     loadedFontFamilies,

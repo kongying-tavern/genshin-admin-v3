@@ -9,8 +9,7 @@ import AutoImport from 'unplugin-auto-import/vite'
 import UnoCSS from 'unocss/vite'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { areaTagEditor } from './plugins/area-tag-editor.ts'
-import { injectAssetsManifest, postcssPlugins } from './plugins/index.ts'
+import { appVersion, areaTagEditor, embeddedAssets, postcssPlugins } from './plugins/index.ts'
 import { appEnvKeys, loadValidatedEnv } from './plugins/validate-env.ts'
 
 export default defineConfig(async configEnv => {
@@ -65,9 +64,16 @@ export default defineConfig(async configEnv => {
     }
   }
 
+  const COMMIT_BRANCH = await git.revparse(['--abbrev-ref', 'HEAD'])
+  const COMMIT_HASH = await git.revparse(['--short', 'HEAD'])
+  const packageJSON = await fs.readFile('package.json', { encoding: 'utf8' })
+  const VERSION = JSON.parse(packageJSON).version as string
+  const BUILD_ID = configEnv.command === 'build' ? randomUUID() : ''
+
   const plugins: Plugin[] = [
     areaTagEditor(),
-    injectAssetsManifest(),
+    embeddedAssets(),
+    appVersion(VERSION, BUILD_ID),
     // 返回的是插件数组，需要展开
     ...UnoCSS(),
     Vue({
@@ -109,29 +115,6 @@ export default defineConfig(async configEnv => {
       }),
     )
   }
-
-  const COMMIT_BRANCH = await git.revparse(['--abbrev-ref', 'HEAD'])
-  const COMMIT_HASH = await git.revparse(['--short', 'HEAD'])
-
-  const packageJSON = await fs.readFile('package.json', { encoding: 'utf8' })
-  const VERSION = JSON.parse(packageJSON).version as string
-  const BUILD_ID = configEnv.command === 'build' ? randomUUID() : ''
-
-  plugins.push({
-    name: 'app-version',
-    apply: 'build',
-    generateBundle: {
-      // 在 HTML 的首屏资源清单生成后输出版本文件，避免参与预加载。
-      order: 'post',
-      handler() {
-        this.emitFile({
-          type: 'asset',
-          fileName: 'version.json',
-          source: JSON.stringify({ version: VERSION, buildId: BUILD_ID }),
-        })
-      },
-    },
-  })
 
   return {
     envDir,
