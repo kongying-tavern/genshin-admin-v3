@@ -5,8 +5,7 @@ import { describe, expect, it } from 'vitest'
 /**
  * simple-git 行为基线
  *
- * `vite.config.ts` 依赖 simple-git 读取当前分支与提交哈希，并直接注入到
- * `import.meta.env.APP_BRANCH` / `APP_COMMIT_HASH`。这里的用例锁定该用法所依赖的
+ * Vite 插件依赖 simple-git 读取当前分支与提交哈希。这里的用例锁定该用法所依赖的
  * 外部行为，用于 3.27.0 → 4.0.1 升级前后的对比：
  *
  * - 必须存在具名导出 `simpleGit`（v4 移除了默认导出）
@@ -34,7 +33,7 @@ describe('simple-git 行为基线', () => {
     const branch = await git.revparse(['--abbrev-ref', 'HEAD'])
 
     expect(branch).toBe(gitCli('rev-parse', '--abbrev-ref', 'HEAD').trim())
-    // 换行若未被裁剪，注入的 APP_BRANCH 会变成 `"dev\n"`
+    // 换行若未被裁剪，分支名会带上 `\n`。
     expect(branch).toBe(branch.trim())
     expect(branch).not.toMatch(/[\r\n]/)
   })

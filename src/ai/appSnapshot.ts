@@ -7,6 +7,7 @@ import {
   AI_BRIDGE_SCHEMA_VERSION,
   SNAPSHOT_SECTION_KEYS,
 } from '@/ai/constants'
+import { appGitInfo } from '@/app/gitInfo'
 import { getGlobalDialogState } from '@/components/AppDialog/state'
 import { getSettingsDialogState } from '@/components/AppSettings/open'
 import { getUserInfoDialogState } from '@/components/AppUserInfo/open'
@@ -83,8 +84,8 @@ const buildAppSection = (options: AppSnapshotSectionOptions, context: SnapshotCo
   return {
     title: import.meta.env.VITE_TITLE,
     version: import.meta.env.APP_VERSION ?? '',
-    branch: import.meta.env.APP_BRANCH ?? '',
-    commitHash: import.meta.env.APP_COMMIT_HASH ?? '',
+    branch: appGitInfo.value.branch,
+    commitHash: appGitInfo.value.commitHash,
     mode: import.meta.env.MODE,
     dev: import.meta.env.DEV,
     url: window.location.href,

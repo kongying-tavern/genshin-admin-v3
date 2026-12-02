@@ -4,12 +4,17 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import BaseSSL from '@vitejs/plugin-basic-ssl'
 import Vue from '@vitejs/plugin-vue'
-import { simpleGit } from 'simple-git'
 import AutoImport from 'unplugin-auto-import/vite'
 import UnoCSS from 'unocss/vite'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { appVersion, areaTagEditor, embeddedAssets, postcssPlugins } from './plugins/index.ts'
+import {
+  appVersion,
+  areaTagEditor,
+  embeddedAssets,
+  gitInfo,
+  postcssPlugins,
+} from './plugins/index.ts'
 import { appEnvKeys, loadValidatedEnv } from './plugins/validate-env.ts'
 
 export default defineConfig(async configEnv => {
@@ -18,7 +23,6 @@ export default defineConfig(async configEnv => {
   const appEnvDefines = Object.fromEntries(
     appEnvKeys.map(key => [`import.meta.env.${key}`, JSON.stringify(ENV[key])]),
   )
-  const git = simpleGit()
 
   const proxy: Record<string, ProxyOptions> = ENV.VITE_API_PROXY_TARGET
     ? {
@@ -64,8 +68,6 @@ export default defineConfig(async configEnv => {
     }
   }
 
-  const COMMIT_BRANCH = await git.revparse(['--abbrev-ref', 'HEAD'])
-  const COMMIT_HASH = await git.revparse(['--short', 'HEAD'])
   const packageJSON = await fs.readFile('package.json', { encoding: 'utf8' })
   const VERSION = JSON.parse(packageJSON).version as string
   const BUILD_ID = configEnv.command === 'build' ? randomUUID() : ''
@@ -73,6 +75,7 @@ export default defineConfig(async configEnv => {
   const plugins: Plugin[] = [
     areaTagEditor(),
     embeddedAssets(),
+    gitInfo(),
     appVersion(VERSION, BUILD_ID),
     // 返回的是插件数组，需要展开
     ...UnoCSS(),
@@ -133,8 +136,6 @@ export default defineConfig(async configEnv => {
 
       'import.meta.env.APP_VERSION': JSON.stringify(VERSION),
       'import.meta.env.APP_BUILD_ID': JSON.stringify(BUILD_ID),
-      'import.meta.env.APP_BRANCH': JSON.stringify(COMMIT_BRANCH),
-      'import.meta.env.APP_COMMIT_HASH': JSON.stringify(COMMIT_HASH),
       'import.meta.env.TILE_PROXY_BASE': JSON.stringify(tileProxyBase),
       'import.meta.env.TILE_PROXY_FIXED_COOKIE': Boolean(tileCookie),
     },

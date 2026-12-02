@@ -98,6 +98,8 @@ window.__MAP_AI__.call('app.snapshot', { sections: ['auth', 'ui'] })
 | `app.snapshot` | R | 应用快照，可传 `{ sections, includeSurfaceStates, includeWindowStates, maxStringLength }` |
 | `app.ping` | R | 连通性检查 |
 
+开发服务器检测到 Git 分支或提交变更后，再调用 `app.info` 或通过 `app.snapshot` 读取 `app` section，即可得到最新的分支和短提交哈希。构建产物记录构建时的 Git 信息。
+
 ### 4.2 `ui`
 
 | 命令 | 级别 | 说明 |

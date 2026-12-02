@@ -5,6 +5,16 @@ import AutoImport from 'unplugin-auto-import/vite'
 import { defineConfig } from 'vitest/config'
 import { embeddedAssets } from './plugins/embedded-assets.ts'
 
+const testGitInfo: Plugin = {
+  name: 'test-git-info',
+  resolveId(id) {
+    if (id === 'virtual:git-info') return '\0virtual:git-info'
+  },
+  load(id) {
+    if (id === '\0virtual:git-info') return 'export const gitInfo = { branch: "", commitHash: "" }'
+  },
+}
+
 /**
  * Vitest 独立配置
  *
@@ -20,6 +30,7 @@ import { embeddedAssets } from './plugins/embedded-assets.ts'
 /** 与应用保持一致，提供 .vue 编译与自动导入能力 */
 const createPlugins = (): Plugin[] => [
   embeddedAssets(),
+  testGitInfo,
   Vue({
     script: {
       defineModel: true,

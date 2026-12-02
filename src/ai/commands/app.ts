@@ -13,6 +13,7 @@ import {
   SNAPSHOT_SECTION_KEYS,
 } from '@/ai/constants'
 import { objectSchema } from '@/ai/validate'
+import { appGitInfo } from '@/app/gitInfo'
 
 export interface AppCommandDeps {
   mode: BridgeAccess
@@ -45,8 +46,8 @@ export const createAppCommands = (deps: AppCommandDeps): BridgeCommand[] => [
       app: {
         title: import.meta.env.VITE_TITLE,
         version: import.meta.env.APP_VERSION ?? '',
-        branch: import.meta.env.APP_BRANCH ?? '',
-        commitHash: import.meta.env.APP_COMMIT_HASH ?? '',
+        branch: appGitInfo.value.branch,
+        commitHash: appGitInfo.value.commitHash,
         mode: import.meta.env.MODE,
         dev: import.meta.env.DEV,
         url: window.location.href,
