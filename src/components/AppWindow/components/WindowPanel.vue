@@ -153,8 +153,7 @@ onBeforeUnmount(() => workspace.unregister(props.info))
     :style="{
       width: `${rect.width}px`,
       height: `${rect.height}px`,
-      left: `${rect.x}px`,
-      top: `${rect.y}px`,
+      transform: `translate3d(${rect.x}px, ${rect.y}px, 0)`,
       zIndex: order,
       '--header-height': `${HEADER_HEIGHT}px`,
     }"
@@ -262,6 +261,8 @@ onBeforeUnmount(() => workspace.unregister(props.info))
   --window-menu-visibility: hidden;
 
   position: absolute;
+  top: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
   border-radius: 6px;

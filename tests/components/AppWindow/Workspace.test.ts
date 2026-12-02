@@ -156,14 +156,12 @@ describe('窗口宿主', () => {
     const { wrapper, handle } = mountWorkspace()
     await handle.open()
     const panel = wrapper.get<HTMLElement>('.window-instance').element
-    vi.spyOn(panel, 'getBoundingClientRect').mockImplementation(
-      () =>
-        new DOMRect(
-          parseFloat(panel.style.left),
-          parseFloat(panel.style.top),
-          parseFloat(panel.style.width),
-          parseFloat(panel.style.height),
-        ),
+    const normalTransform = 'translate3d(30px, 20px, 0)'
+    const maximizedTransform = 'translate3d(0px, 0px, 0)'
+    const normal = new DOMRect(110, 65, 400, 320)
+    const maximized = new DOMRect(80, 45, 640, 360)
+    vi.spyOn(panel, 'getBoundingClientRect').mockImplementation(() =>
+      panel.style.width === '640px' ? maximized : normal,
     )
     const cancel = vi.fn()
     const layouts: string[] = []
@@ -180,12 +178,15 @@ describe('窗口宿主', () => {
     expect(layouts).toEqual(['640px', '400px'])
     expect(animate.mock.calls.map(([keyframes]) => keyframes)).toEqual([
       [
-        { transform: `translate(30px, 20px) scale(0.625, ${320 / 360})`, opacity: 1 },
-        { transform: 'none', opacity: 1 },
+        {
+          transform: `${maximizedTransform} translate(30px, 20px) scale(0.625, ${320 / 360})`,
+          opacity: 1,
+        },
+        { transform: maximizedTransform, opacity: 1 },
       ],
       [
-        { transform: 'translate(-30px, -20px) scale(1.6, 1.125)', opacity: 1 },
-        { transform: 'none', opacity: 1 },
+        { transform: `${normalTransform} translate(-30px, -20px) scale(1.6, 1.125)`, opacity: 1 },
+        { transform: normalTransform, opacity: 1 },
       ],
     ])
     expect(cancel).toHaveBeenCalledTimes(1)
@@ -197,6 +198,8 @@ describe('窗口宿主', () => {
     const { wrapper, context, handle, onClosed } = mountWorkspace()
     const commit = vi.spyOn(context, 'commitRect')
     await handle.open()
+    const panel = wrapper.get<HTMLElement>('.window-instance').element
+    const origin = [panel.style.left, panel.style.top]
     const title = wrapper.get<HTMLElement>('.header-title').element
     const release = vi.fn()
     Object.assign(title, {
@@ -209,8 +212,14 @@ describe('窗口宿主', () => {
     pointer(title, 'pointerdown', 2, 65, 60, false)
     pointer(title, 'pointerup', 2, 100, 90, false)
     pointer(title, 'pointermove', 1, 70, 50)
+    await vi.waitFor(() => expect(panel.style.transform).toBe('translate3d(40px, 36px, 0)'))
+    expect([panel.style.left, panel.style.top]).toEqual(origin)
+    expect(commit).not.toHaveBeenCalled()
     pointer(document.body, 'pointerup', 1, 80, 64)
     pointer(title, 'lostpointercapture', 1, 80, 64)
+    await nextTick()
+    expect(panel.style.transform).toBe('translate3d(50px, 40px, 0)')
+    expect([panel.style.left, panel.style.top]).toEqual(origin)
     expect(context.getWindow(handle.id)?.normalRect).toEqual({
       x: 50,
       y: 40,

@@ -4,13 +4,13 @@ import type { MapWindow } from '../types'
 const hasArea = (rect?: MapWindow.Rect): rect is MapWindow.Rect =>
   Boolean(rect && rect.width > 0 && rect.height > 0)
 
-const transformTo = (base: MapWindow.Rect, target: MapWindow.Rect) => {
+const transformTo = (position: string, base: MapWindow.Rect, target: MapWindow.Rect) => {
   const x = target.x - base.x
   const y = target.y - base.y
   const scaleX = target.width / base.width
   const scaleY = target.height / base.height
-  if (x === 0 && y === 0 && scaleX === 1 && scaleY === 1) return 'none'
-  return `translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY})`
+  if (x === 0 && y === 0 && scaleX === 1 && scaleY === 1) return position
+  return `${position} translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY})`
 }
 
 export const useWindowMotion = (
@@ -59,8 +59,10 @@ export const useWindowMotion = (
         leaving.value = false
         return
       }
-      const from = transformTo(base, hasArea(first) ? first : base)
-      const to = transformTo(base, last)
+      // 动画关键帧会覆盖内联 transform，需保留窗口在工作区内的基础位移。
+      const position = element.style.transform
+      const from = transformTo(position, base, hasArea(first) ? first : base)
+      const to = transformTo(position, base, last)
       if (!hiding && !restoring && from === to) return
 
       const playing = element.animate(

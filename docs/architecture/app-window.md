@@ -16,6 +16,8 @@
 
 窗口的位置和尺寸以地图宿主左上角为原点，单位为 CSS 像素。管理器保存常规矩形，根据工作区的有效尺寸约束显示范围。最大化占满工作区，容器临时缩小后可还原用户布局。最小化独立于常规或最大化状态，面板进入底部浮动任务栏，业务内容和 iframe 继续挂载。恢复时沿用原来的显示状态。置顶只改变层级，面板的 DOM 顺序按创建次序保持稳定。[几何计算](../../src/components/AppWindow/core/geometry.ts) · [浮动任务栏](../../src/components/AppWindow/components/WindowTaskbar.vue)
 
+面板用 `transform` 平移到工作区坐标，拖动预览只更新位移。最大化、最小化与还原动画在目标位置的位移上叠加平移和缩放，使动画结束时的面板与目标矩形对齐。[窗口面板](../../src/components/AppWindow/components/WindowPanel.vue) · [状态切换动画](../../src/components/AppWindow/hooks/useWindowMotion.ts)
+
 标题拖动和八向缩放共用单指针操作，抬起时提交矩形，取消、失去捕获或出现模态弹窗时丢弃预览。窗口菜单也支持用方向键或按钮调整几何。窗口激活后保留内容焦点，点回画布可清除活动窗口。关闭有焦点的窗口时，优先恢复发起控件，其次选择最近可聚焦的窗口，最后回到地图。登录、全局弹窗和公告显示期间暂停背景窗口激活。[输入处理](../../src/components/AppWindow/hooks/useWindowOperation.ts) · [焦点管理](../../src/components/AppWindow/hooks/windowWorkspace.ts) · [工作区交互测试](../../tests/components/AppWindow/Workspace.test.ts)
 
 窗口内的浮层优先使用本窗口的浮层挂点。必须挂到页面级节点的下拉菜单通过所属实例的标识关联到原窗口，窗口失活时收起。[浮层挂点与下拉菜单](../../src/components/AppWindow/hooks/useWindowPopup.ts)
