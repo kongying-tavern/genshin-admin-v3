@@ -48,7 +48,7 @@ const props = defineProps<{
   flex-shrink: 0;
   background: #f9f6f2;
   position: relative;
-  padding: 16px;
+  padding: var(--notice-detail-padding, 16px);
   overflow: auto;
   display: flex;
   height: 100%;
@@ -57,10 +57,6 @@ const props = defineProps<{
   outline: none;
   min-height: 100%;
   color: var(--el-text-color-primary);
-
-  @media screen and (max-width: 400px) {
-    padding: 16px 8px 8px;
-  }
 }
 
 .detail-title {

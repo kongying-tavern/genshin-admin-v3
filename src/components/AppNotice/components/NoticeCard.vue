@@ -9,28 +9,34 @@ import NoticeTitle from './NoticeTitle.vue'
 
 const noticeStore = useNoticeStore()
 
-const isMobileScreen = useMediaQuery('screen and (max-width: 400px)')
+const isSiderFloating = useMediaQuery('screen and (max-width: 600px)')
 
-const isSiderCollapsed = ref(isMobileScreen.value)
+const isSiderCollapsed = ref(true)
 
-watch(isMobileScreen, () => {
+watch(isSiderFloating, () => {
   isSiderCollapsed.value = true
 })
 
 const handleTitleSelect = (notice: NoticeVo) => {
   noticeStore.read(notice.id!)
   noticeStore.selected = notice
+  isSiderCollapsed.value = true
 }
 </script>
 
 <template>
-  <div class="card-body">
+  <div class="card-body" :class="{ 'is-sider-floating': isSiderFloating }">
     <div class="card-header">
       <div
-        v-if="isMobileScreen"
+        v-if="isSiderFloating"
         class="absolute left-0 top-0 w-[60px] h-[60px] flex items-center p-4"
       >
-        <GSButton theme="plain" @click="isSiderCollapsed = !isSiderCollapsed">
+        <GSButton
+          theme="plain"
+          :aria-label="isSiderCollapsed ? '展开公告列表' : '收起公告列表'"
+          :aria-expanded="!isSiderCollapsed"
+          @click="isSiderCollapsed = !isSiderCollapsed"
+        >
           <template #icon>
             <el-icon color="var(--icon-color)" :size="20">
               <component :is="isSiderCollapsed ? RightRegular : LeftRegular" />
@@ -58,6 +64,7 @@ const handleTitleSelect = (notice: NoticeVo) => {
         :class="{
           'is-collapsed': isSiderCollapsed,
         }"
+        :inert="isSiderFloating && isSiderCollapsed"
       >
         <NoticeTitle
           v-for="notice in noticeStore.noticeList"
@@ -79,18 +86,23 @@ const handleTitleSelect = (notice: NoticeVo) => {
   width: 800px;
   max-width: 100dvw;
   height: 600px;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   transform: scale(var(--dialog-body-scale));
   transition: transform var(--dialog-body-tr-timing) var(--dialog-body-tr-duration);
   position: relative;
-  @media screen and (max-width: 400px) {
+
+  &.is-sider-floating {
+    --notice-detail-padding: 16px 8px 8px;
+
     height: 100dvh;
   }
 }
 
 .card-header {
   height: 60px;
+  flex-shrink: 0;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -123,13 +135,14 @@ const handleTitleSelect = (notice: NoticeVo) => {
 .card-content {
   background: #ebe7df;
   flex: 1;
-  flex-shrink: 0;
+  min-height: 0;
   display: flex;
   overflow: hidden;
   position: relative;
   padding-left: 200px;
-  @media screen and (max-width: 400px) {
-    padding-left: 0px;
+
+  .is-sider-floating & {
+    padding-left: 0;
   }
 }
 
@@ -146,7 +159,7 @@ const handleTitleSelect = (notice: NoticeVo) => {
   transform: translateX(0%);
   transition: transform ease 150ms;
   z-index: 1;
-  @media screen and (max-width: 400px) {
+  .is-sider-floating & {
     background-color: #ebe7dfa0;
     filter: drop-shadow(0 0 8px #33333380);
     &.is-collapsed {

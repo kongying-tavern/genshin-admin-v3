@@ -73,12 +73,8 @@ useEventListener('pointerdown', checkTooltip)
       </div>
     </div>
 
-    <div class="overflow-hidden h-full w-full">
-      <div
-        ref="contentRef"
-        class="sider-menu-extra-panel flex-1"
-        :class="{ 'is-collapse': collapse }"
-      />
+    <div class="sider-menu-content">
+      <div ref="contentRef" class="sider-menu-extra-panel" :class="{ 'is-collapse': collapse }" />
     </div>
 
     <el-tooltip
@@ -120,6 +116,7 @@ useEventListener('pointerdown', checkTooltip)
 
 .sider-menu-sidebar {
   width: 72px;
+  flex-shrink: 0;
   --border-width: 2.5;
   background: paint(map-sidebar);
   transition: all ease 150ms;
@@ -134,6 +131,13 @@ useEventListener('pointerdown', checkTooltip)
   &.is-collapse {
     opacity: 0;
   }
+}
+
+.sider-menu-content {
+  flex-grow: 1;
+  width: 350px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .sider-menu-extra-panel {

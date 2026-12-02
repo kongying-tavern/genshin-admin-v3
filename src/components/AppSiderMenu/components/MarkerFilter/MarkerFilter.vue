@@ -47,10 +47,3 @@ const conditionManagerVisible = ref(false)
     <PresetManager v-model="conditionManagerVisible" :conditions="mapStateStore.markerFilters" />
   </div>
 </template>
-
-<style scoped>
-.marker-filter {
-  width: 350px;
-  max-width: calc(100dvw - 72px);
-}
-</style>

@@ -58,10 +58,3 @@ const resortedMarkers = computed(() =>
     </AppVirtualTable>
   </div>
 </template>
-
-<style scoped>
-.marker-filter {
-  width: 350px;
-  max-width: calc(100dvw - 72px);
-}
-</style>
