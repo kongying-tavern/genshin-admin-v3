@@ -6,7 +6,8 @@ import { useTileSessionStore } from '@/stores/tileSession'
 
 const user = reactive({ isLogin: true, info: { id: 11 } })
 const access = reactive({ hasBeta: true })
-const config = reactive({ tileVersions: { formal: 'live', beta: 'beta' } })
+const betaConfig: DTO.DadianJSON = { tilesBeta: { '提瓦特-base0': { code: 'beta' } } }
+const config = reactive({ raw: betaConfig, tileVersions: { formal: 'live', beta: 'beta' } })
 const maintain = vi.hoisted(() => vi.fn<() => Promise<void>>())
 const onReady = vi.hoisted(() => vi.fn<(_: () => void) => () => void>())
 
@@ -24,6 +25,7 @@ beforeEach(() => {
   user.isLogin = true
   user.info.id = 11
   access.hasBeta = true
+  config.raw = betaConfig
   config.tileVersions.formal = 'live'
   config.tileVersions.beta = 'beta'
   maintain.mockReset().mockResolvedValue(undefined)
@@ -80,6 +82,24 @@ it('降权清理用户目录，公共会话只随正式版本变化，登出即�
   expect(store.session).toBeNull()
 })
 
+it.each([
+  ['缺少 Beta 瓦片配置', {}],
+  ['Beta 瓦片配置为空', { tilesBeta: {} }],
+] as const)('%s时中止旧会话并切换到公共缓存', async (_label, raw) => {
+  await flushPromises()
+  const current = store.session!
+  expect(current.private).toBe(true)
+
+  config.raw = raw
+  expect(current.signal.aborted).toBe(true)
+  expect(store.session).toBeNull()
+  await flushPromises()
+
+  const scope = { owner: 'public', version: '["live"]' }
+  expect(maintain).toHaveBeenLastCalledWith(expect.anything(), scope, 'user-11')
+  expect(store.session).toMatchObject({ private: false, scope })
+})
+
 it('快速切换时仅挂载最终账号，延迟的清理仍按顺序执行', async () => {
   await flushPromises()
   const clean = Promise.withResolvers<void>()
@@ -95,7 +115,8 @@ it('快速切换时仅挂载最终账号，延迟的清理仍按顺序执行', a
   expect(store.session?.scope?.owner).toBe('user-22')
 })
 
-it('缺少 Beta 版本或 OPFS 维护失败时仍以当前用户身份在线查看', async () => {
+it('配有 Beta 瓦片但缺少版本或 OPFS 维护失败时仍以当前用户身份在线查看', async () => {
+  config.raw = { tilesBeta: { 'T:T': { code: 'beta' } } }
   config.tileVersions.beta = ''
   await flushPromises()
   expect(store.session).toMatchObject({ private: true, scope: null })

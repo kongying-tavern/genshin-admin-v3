@@ -86,7 +86,7 @@ export const createTileSource = (
         publicVersion ? `${requestUrl}?tileVersion=${publicVersion}` : requestUrl,
         {
           mode: 'cors',
-          credentials: session.private || usesFixedCookie ? 'include' : 'omit',
+          credentials: session.private ? 'include' : 'omit',
           signal: request.signal,
           cache: publicVersion ? 'default' : 'no-store',
         },

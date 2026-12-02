@@ -13,9 +13,14 @@ export const useTileSessionStore = defineStore('tile-session', () => {
   const config = useDadianStore()
   const session = shallowRef<TileSession | null>(null)
   const userId = computed(() => (user.isLogin ? user.info?.id : undefined))
-  const hasBeta = computed(() => userId.value !== undefined && access.hasBeta)
+  const isPrivate = computed(
+    () =>
+      userId.value !== undefined
+      && access.hasBeta
+      && Object.keys(config.raw.tilesBeta ?? {}).length > 0,
+  )
   const publicCode = computed(() => config.tileVersions.formal?.trim())
-  const betaCode = computed(() => (hasBeta.value ? config.tileVersions.beta?.trim() : undefined))
+  const betaCode = computed(() => (isPrivate.value ? config.tileVersions.beta?.trim() : undefined))
   let previousOwner: string | undefined
   let queue = Promise.resolve()
   let controller = new AbortController()
@@ -24,24 +29,24 @@ export const useTileSessionStore = defineStore('tile-session', () => {
   const publish = (scope: TileCacheScope | null) => {
     session.value = {
       key: String(++generation),
-      private: hasBeta.value,
+      private: isPrivate.value,
       scope,
       signal: controller.signal,
     }
   }
 
   watch(
-    [userId, hasBeta, publicCode, betaCode],
-    ([id, beta, formal, testing]) => {
+    [userId, isPrivate, publicCode, betaCode],
+    ([id, privateTiles, formal, testing]) => {
       controller.abort()
       controller = new AbortController()
       const { signal } = controller
       session.value = null
 
-      const owner = beta ? `user-${id}` : 'public'
+      const owner = privateTiles ? `user-${id}` : 'public'
       const retired = previousOwner !== owner ? previousOwner : undefined
-      previousOwner = beta ? owner : undefined
-      const versions = beta ? [formal, testing] : [formal]
+      previousOwner = privateTiles ? owner : undefined
+      const versions = privateTiles ? [formal, testing] : [formal]
       const scope =
         id !== undefined && versions.every(Boolean) && !import.meta.env.TILE_PROXY_FIXED_COOKIE
           ? { owner, version: JSON.stringify(versions) }

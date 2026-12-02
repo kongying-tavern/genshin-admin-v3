@@ -203,7 +203,7 @@ describe('底图瓦片来源', () => {
     expect(fetchTile).toHaveBeenCalledOnce()
   })
 
-  it('固定代理 Cookie、缺少版本的请求均跳过 OPFS 与浏览器 HTTP 缓存', async () => {
+  it('固定代理 Cookie 跳过缓存，浏览器凭据仍由瓦片会话决定', async () => {
     await load('twt', undefined, index, session)
     const proxiedLoad = makeSource(base, '/__tile_proxy', true)
     fetchTile.mockClear().mockImplementation(async () => response('fresh'))
@@ -216,7 +216,7 @@ describe('底图瓦片来源', () => {
     expect(fetchTile).toHaveBeenNthCalledWith(
       1,
       '/__tile_proxy/tiles_twt/10/-1_2.png',
-      expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
+      expect.objectContaining({ credentials: 'omit', cache: 'no-store' }),
     )
     expect(fetchTile).toHaveBeenNthCalledWith(
       2,

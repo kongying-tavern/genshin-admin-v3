@@ -1,16 +1,16 @@
 # 底图瓦片与 OPFS 缓存
 
-主地图和选址小地图根据当前账号的 Beta 权限选择缓存。资源服务在 Beta 瓦片中写入与 Cookie 对应的用户水印，生产环境的 Cookie 身份与后台登录用户一致。缓存保留原始图片，以便从水印追溯来源。[权限判断](../../src/stores/access.ts) · [瓦片加载](../../src/packages/map/src/utils/tileSource.ts)
+主地图和选址小地图根据当前账号的 Beta 权限以及 `system.json` 的 `tilesBeta` 配置选择瓦片请求和缓存。资源服务在 Beta 瓦片中写入与 Cookie 对应的用户水印，生产环境的 Cookie 身份与后台登录用户一致。缓存保留原始图片，以便从水印追溯来源。[瓦片会话](../../src/stores/tileSession.ts) · [瓦片加载](../../src/packages/map/src/utils/tileSource.ts)
 
-| 当前账号 | 网络请求 | OPFS 作用域 | 版本键 |
+| 条件 | 网络请求 | OPFS 作用域 | 版本键 |
 | --- | --- | --- | --- |
-| 普通用户 | 匿名请求正式 CDN 瓦片 | 同图源的公共目录 | `tiles['提瓦特-base0'].code` |
-| 具备 Beta 权限 | 携带 Cookie，按账号取得图片 | 同图源、当前用户 ID 的目录，涵盖该用户浏览的所有底图 | 正式 code 与 `tilesBeta['提瓦特-base0'].code` 的组合 |
+| 普通用户，或 `tilesBeta` 缺失或为空 | 匿名请求正式 CDN 瓦片 | 同图源的公共目录 | `tiles['提瓦特-base0'].code` |
+| 具备 Beta 权限且 `tilesBeta` 非空 | 携带 Cookie，按账号取得图片 | 同图源、当前用户 ID 的目录，涵盖该用户浏览的所有底图 | 正式 code 与 `tilesBeta['提瓦特-base0'].code` 的组合 |
 | 开发代理配置了固定 Cookie | 代理使用配置的 Cookie 请求瓦片 | 跳过持久缓存 | — |
 
 Beta 请求使用 `cache: 'no-store'` 跳过浏览器 HTTP 缓存，取得的完整图片由应用写入账号专属 OPFS。正式 CDN 的请求 URL 包含正式版本键的摘要，以便正式 code 更新后重新取图。
 
-账号或权限切换时，图层立即放弃旧会话及未完成的请求。登出、切号或失去 Beta 权限时清理原 Beta 用户目录。普通刷新可复用同一用户、同一版本的图片。异常关闭后遗留的用户目录，下次启动清理时按最近使用时间淘汰超过 24 小时的目录。版本键变化后启用新目录，并清理该作用域下的旧版本。
+账号、权限或瓦片会话所用配置变化时，图层立即放弃旧会话及未完成的请求。登出、切号、失去 Beta 权限或配置移除 Beta 瓦片时清理原 Beta 用户目录。普通刷新可复用同一用户、同一版本的图片。异常关闭后遗留的用户目录，下次启动清理时按最近使用时间淘汰超过 24 小时的目录。版本键变化后启用新目录，并清理该作用域下的旧版本。
 
 升级时淘汰旧 OPFS 布局和旧 Cache Storage 中的瓦片。旧文件缺少账号及版本信息，复制到新目录会造成水印归属错误。设置中的「本地存储」可按图源、作用域、版本和底图查看与清理瓦片。[缓存管理](../../src/packages/map/src/utils/tileCache.ts) · [设置入口](../../src/components/AppSettings/modules/dashboard/ModuleDashboard.vue)
 
