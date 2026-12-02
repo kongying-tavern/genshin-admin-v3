@@ -107,10 +107,7 @@ const reticlePosition = computed(() =>
     ? placementScreenPoint.value
     : projectedPosition.value,
 )
-const reticleStyle = computed(() => {
-  const [x, y] = reticlePosition.value
-  return { left: `${x}px`, top: `${y}px` }
-})
+const translateTo = (x: number, y: number) => `translate(${x}px, ${y}px)`
 const reticleRadius = computed(() => (placing.value ? 48 : 32))
 const reticleSquareOffset = computed(() => reticleRadius.value + 4)
 const reticleDimensions = computed(() => ({
@@ -194,8 +191,10 @@ const contextMenuPosition = computed(() => {
       : anchor - directionMenuGap - (stacked ? fittedHeight : fittedWidth)
 
     return {
-      left: `${stacked ? clampMenuOffset(x - fittedWidth / 2, fittedWidth, width) : adjacent}px`,
-      top: `${stacked ? adjacent : clampMenuOffset(y - fittedHeight / 2, fittedHeight, height)}px`,
+      transform: translateTo(
+        stacked ? clampMenuOffset(x - fittedWidth / 2, fittedWidth, width) : adjacent,
+        stacked ? adjacent : clampMenuOffset(y - fittedHeight / 2, fittedHeight, height),
+      ),
       '--menu-max-width': `${maxWidth}px`,
       '--menu-max-height': `${maxHeight}px`,
     }
@@ -213,8 +212,7 @@ const contextMenuPosition = computed(() => {
       ? clampMenuOffset(y - button.offsetTop - buttonHeight / 2, menuHeight, height)
       : vertical.offset
   return {
-    left: `${horizontal.offset}px`,
-    top: `${top}px`,
+    transform: translateTo(horizontal.offset, top),
     transformOrigin: `${horizontal.before ? 'right' : 'left'} ${vertical.before ? 'bottom' : 'top'}`,
     '--menu-shift-x': horizontal.before ? '8px' : '-8px',
     '--menu-shift-y': vertical.before ? '8px' : '-8px',
@@ -521,7 +519,7 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
           'draggable-reticle': placing && !preferenceStore.lockPlacementReticle,
           'locked-reticle': placing && preferenceStore.lockPlacementReticle,
         }"
-        :style="reticleStyle"
+        :style="{ transform: translateTo(...reticlePosition) }"
         @pointerdown.stop="startReticleDrag($event)"
         @contextmenu.prevent
       >
@@ -555,8 +553,7 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
     class="reticle-direction"
     :data-edge="placementDirection.edge"
     :style="{
-      left: `${placementDirection.x}px`,
-      top: `${placementDirection.y}px`,
+      transform: translateTo(placementDirection.x, placementDirection.y),
       width: `${directionBadgeSize}px`,
       '--direction-angle': `${placementDirection.angle}deg`,
     }"
@@ -580,71 +577,75 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
       @click.capture="recentering && $event.stopPropagation()"
       @contextmenu.prevent
     >
-      <PlacementMinimap
-        v-if="visibleMinimapTarget"
-        v-model:heading="heading"
-        :target="visibleMinimapTarget"
-      />
-      <div
-        ref="contextActions"
-        class="context-actions"
-        role="group"
-        :aria-label="placing ? '点位选址' : '地图操作'"
-      >
-        <p v-if="placementDirection" class="reticle-direction-note">
-          <strong>锁定点在视口外</strong>
-          <span>{{
-            visibleGuideAxes.some(Boolean)
-              ? '点击箭头移回锁定点，或拖动辅助线微调'
-              : '点击箭头移回锁定点'
-          }}</span>
-        </p>
-        <template v-if="placing">
-          <button
-            ref="confirmButton"
-            type="button"
-            class="menu-step menu-button primary"
-            @click="confirmPlacement"
-          >
-            <el-icon aria-hidden="true"><Plus /></el-icon>
-            添加点位
-          </button>
-          <div class="menu-step placement-adjustments">
-            <button type="button" class="menu-button center-button" @click="recenterPlacement">
-              中心点
+      <div class="context-menu-content">
+        <PlacementMinimap
+          v-if="visibleMinimapTarget"
+          v-model:heading="heading"
+          :target="visibleMinimapTarget"
+        />
+        <div
+          ref="contextActions"
+          class="context-actions"
+          role="group"
+          :aria-label="placing ? '点位选址' : '地图操作'"
+        >
+          <p v-if="placementDirection" class="reticle-direction-note">
+            <strong>锁定点在视口外</strong>
+            <span>{{
+              visibleGuideAxes.some(Boolean)
+                ? '点击箭头移回锁定点，或拖动辅助线微调'
+                : '点击箭头移回锁定点'
+            }}</span>
+          </p>
+          <template v-if="placing">
+            <button
+              ref="confirmButton"
+              type="button"
+              class="menu-step menu-button primary"
+              @click="confirmPlacement"
+            >
+              <el-icon aria-hidden="true"><Plus /></el-icon>
+              添加点位
+            </button>
+            <div class="menu-step placement-adjustments">
+              <button type="button" class="menu-button center-button" @click="recenterPlacement">
+                中心点
+              </button>
+              <button
+                type="button"
+                class="menu-button lock-switch"
+                role="switch"
+                :aria-checked="preferenceStore.lockPlacementReticle"
+                title="平移地图时保留选址坐标，仍可拖动辅助线微调"
+                @click="
+                  preferenceStore.lockPlacementReticle = !preferenceStore.lockPlacementReticle
+                "
+              >
+                锁定
+                <span class="lock-switch-track" aria-hidden="true" />
+              </button>
+            </div>
+            <button type="button" class="menu-step menu-button warning" @click="cancelPlacement">
+              <el-icon aria-hidden="true"><Close /></el-icon>
+              退出创建模式
+            </button>
+          </template>
+          <template v-if="showContextActions">
+            <button type="button" class="menu-step menu-button" @click="openSettingDialog">
+              <el-icon aria-hidden="true"><Setting /></el-icon>
+              系统设置
             </button>
             <button
+              v-if="isDev && areaTagAction && mapReady && tileStore.currentTileConfig"
               type="button"
-              class="menu-button lock-switch"
-              role="switch"
-              :aria-checked="preferenceStore.lockPlacementReticle"
-              title="平移地图时保留选址坐标，仍可拖动辅助线微调"
-              @click="preferenceStore.lockPlacementReticle = !preferenceStore.lockPlacementReticle"
+              class="menu-step menu-button"
+              @click="editAreaTags"
             >
-              锁定
-              <span class="lock-switch-track" aria-hidden="true" />
+              <el-icon aria-hidden="true"><Edit /></el-icon>
+              {{ areaTagAction.label }}
             </button>
-          </div>
-          <button type="button" class="menu-step menu-button warning" @click="cancelPlacement">
-            <el-icon aria-hidden="true"><Close /></el-icon>
-            退出创建模式
-          </button>
-        </template>
-        <template v-if="showContextActions">
-          <button type="button" class="menu-step menu-button" @click="openSettingDialog">
-            <el-icon aria-hidden="true"><Setting /></el-icon>
-            系统设置
-          </button>
-          <button
-            v-if="isDev && areaTagAction && mapReady && tileStore.currentTileConfig"
-            type="button"
-            class="menu-step menu-button"
-            @click="editAreaTags"
-          >
-            <el-icon aria-hidden="true"><Edit /></el-icon>
-            {{ areaTagAction.label }}
-          </button>
-        </template>
+          </template>
+        </div>
       </div>
     </div>
   </Transition>
@@ -666,6 +667,7 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
 
 .placement-reticle {
   position: absolute;
+  inset: 0 auto auto 0;
   display: grid;
   width: calc(2 * var(--reticle-square-offset));
   aspect-ratio: 1;
@@ -818,6 +820,7 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
 
 .reticle-direction {
   position: absolute;
+  inset: 0 auto auto 0;
   display: grid;
   box-sizing: border-box;
   aspect-ratio: 1;
@@ -854,14 +857,23 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
 
 .context-menu {
   position: absolute;
+  inset: 0 auto auto 0;
   z-index: 10;
   display: flex;
   width: max-content;
   max-width: var(--menu-max-width, calc(100% - 20px));
   max-height: var(--menu-max-height, calc(100% - 20px));
   flex-direction: column;
+}
+
+.context-menu-content {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
   align-items: center;
   gap: 8px;
+  transform-origin: inherit;
 }
 
 .context-actions {
@@ -1006,20 +1018,33 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
 .placement-menu-enter-active {
   transition:
     opacity 175ms ease-out,
-    transform 350ms cubic-bezier(0.18, 0.86, 0.32, 1);
+    translate 350ms cubic-bezier(0.18, 0.86, 0.32, 1);
 }
 
 .placement-menu-leave-active {
   transition:
     opacity 155ms ease-in 50ms,
-    transform 205ms ease-in;
+    translate 205ms ease-in;
   pointer-events: none;
+}
+
+.placement-menu-enter-active .context-menu-content {
+  transition: scale 350ms cubic-bezier(0.18, 0.86, 0.32, 1);
+}
+
+.placement-menu-leave-active .context-menu-content {
+  transition: scale 205ms ease-in;
 }
 
 .placement-menu-enter-from,
 .placement-menu-leave-to {
   opacity: 0;
-  transform: translate(var(--menu-shift-x, 0), var(--menu-shift-y, -8px)) scale(0.96);
+  translate: var(--menu-shift-x, 0) var(--menu-shift-y, -8px);
+}
+
+.placement-menu-enter-from .context-menu-content,
+.placement-menu-leave-to .context-menu-content {
+  scale: 0.96;
 }
 
 .menu-step:nth-child(2) {
@@ -1068,6 +1093,8 @@ const makeLeavingInert = (element: Element) => element.setAttribute('inert', '')
   .placement-trigger-leave-active,
   .placement-menu-enter-active,
   .placement-menu-leave-active,
+  .placement-menu-enter-active .context-menu-content,
+  .placement-menu-leave-active .context-menu-content,
   .placement-menu-enter-active .menu-step,
   .placement-menu-leave-active .menu-step {
     transition: none;

@@ -121,6 +121,13 @@ const pointer = (
     }),
   )
 
+const getTranslation = (element: HTMLElement) => {
+  const { transform } = element.style
+  const match = /^translate\(([^,]+)px, ([^)]+)px\)$/.exec(transform)
+  if (!match) throw new Error(`无法读取元素位移：${transform}`)
+  return [Number(match[1]), Number(match[2])]
+}
+
 const mockPointerCapture = (element: HTMLElement) => {
   const capture = {
     setPointerCapture: vi.fn(),
@@ -176,8 +183,7 @@ describe('地图点位创建入口', () => {
     const overlay = wrapper.get<HTMLElement>('.reticle-overlay').element
     expect(overlay.style.getPropertyValue('--reticle-radius')).toBe('48px')
     const reticle = wrapper.get<HTMLElement>('.placement-reticle').element
-    expect(reticle.style.left).toBe('400px')
-    expect(reticle.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([400, 300])
     const capture = mockPointerCapture(reticle)
     const touch = { pointerType: 'touch' }
     pointer(reticle, 'pointerdown', [410, 300], touch)
@@ -186,21 +192,19 @@ describe('地图点位创建入口', () => {
     expect(capture.setPointerCapture).toHaveBeenCalledExactlyOnceWith(1)
     expect(capture.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(1)
     await nextTick()
-    expect(reticle.style.left).toBe('460px')
-    expect(reticle.style.top).toBe('360px')
+    expect(getTranslation(reticle)).toEqual([460, 360])
     const horizontal = wrapper.get<HTMLElement>('.reticle-guide-axis.horizontal').element
     const vertical = wrapper.get<HTMLElement>('.reticle-guide-axis.vertical').element
     expect(horizontal.style.getPropertyValue('--guide-hit-start')).toBe('356px')
     expect(vertical.style.getPropertyValue('--guide-hit-start')).toBe('456px')
     expect(horizontal.style.getPropertyValue('--guide-tracks')).toBe('408px minmax(0, 1fr) 288px')
     expect(vertical.style.getPropertyValue('--guide-tracks')).toBe('308px minmax(0, 1fr) 188px')
-    expect(wrapper.get<HTMLElement>('.context-menu').element.style.left).toBe('520px')
+    expect(getTranslation(wrapper.get<HTMLElement>('.context-menu').element)[0]).toBe(520)
 
     MapSubject.dragStart.next(mapEvent([200, 220]))
     viewState.value.target = [70, 90]
     await nextTick()
-    expect(reticle.style.left).toBe('460px')
-    expect(reticle.style.top).toBe('360px')
+    expect(getTranslation(reticle)).toEqual([460, 360])
     expect(openMarkerCreatorDialog).not.toHaveBeenCalled()
 
     await wrapper.get('.context-menu .primary').trigger('click')
@@ -214,14 +218,14 @@ describe('地图点位创建入口', () => {
     await wrapper.get('.placement-trigger').trigger('click')
     const axis = wrapper.get('.reticle-guide-axis.vertical')
     const guide = axis.get<HTMLElement>('.reticle-guide').element
+    const reticle = wrapper.get<HTMLElement>('.placement-reticle').element
     const capture = mockPointerCapture(guide)
 
     pointer(guide, 'pointerdown', [402, 120])
     pointer(guide, 'pointermove', [462, 190])
     await nextTick()
     expect(axis.classes()).toContain('is-dragging')
-    expect(wrapper.get<HTMLElement>('.placement-reticle').element.style.left).toBe('460px')
-    expect(wrapper.get<HTMLElement>('.placement-reticle').element.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([460, 300])
 
     pointer(guide, 'pointercancel', [480, 200])
     pointer(guide, 'pointermove', [500, 250])
@@ -229,7 +233,7 @@ describe('地图点位创建入口', () => {
     expect(capture.setPointerCapture).toHaveBeenCalledExactlyOnceWith(1)
     expect(capture.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(1)
     expect(axis.classes()).not.toContain('is-dragging')
-    expect(wrapper.get<HTMLElement>('.placement-reticle').element.style.left).toBe('460px')
+    expect(getTranslation(reticle)).toEqual([460, 300])
   })
 
   it('回中缓动期间禁用菜单，连续改变视口也只回到点击时的中心', async () => {
@@ -248,8 +252,9 @@ describe('地图点位创建入口', () => {
     height.value = 700
     vi.advanceTimersByTime(144)
     await nextTick()
-    expect(parseFloat(reticle.style.left)).toBeGreaterThan(400)
-    expect(parseFloat(reticle.style.left)).toBeLessThan(540)
+    const [reticleX] = getTranslation(reticle)
+    expect(reticleX).toBeGreaterThan(400)
+    expect(reticleX).toBeLessThan(540)
     await center.trigger('click')
     await menu.get('.primary').trigger('click')
     await menu.get('[role="switch"]').trigger('click')
@@ -263,22 +268,19 @@ describe('地图点位创建入口', () => {
     height.value = 280
     vi.advanceTimersByTime(176)
     await nextTick()
-    expect(reticle.style.left).toBe('400px')
-    expect(reticle.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([400, 300])
     expect(menu.element.hasAttribute('inert')).toBe(false)
 
     width.value = 1400
     height.value = 1000
     vi.advanceTimersByTime(400)
     await nextTick()
-    expect(reticle.style.left).toBe('400px')
-    expect(reticle.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([400, 300])
 
     await center.trigger('click')
     vi.advanceTimersByTime(400)
     await nextTick()
-    expect(reticle.style.left).toBe('700px')
-    expect(reticle.style.top).toBe('500px')
+    expect(getTranslation(reticle)).toEqual([700, 500])
   })
 
   it('锁定点移出视口后可回中，并继续锁定回中落点', async () => {
@@ -297,15 +299,13 @@ describe('地图点位创建入口', () => {
     height.value = 800
     vi.advanceTimersByTime(400)
     await nextTick()
-    expect(reticle.style.left).toBe('400px')
-    expect(reticle.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([400, 300])
     expect(wrapper.find('.reticle-direction').exists()).toBe(false)
     expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('true')
 
     viewState.value.target = [-490, 80]
     await nextTick()
-    expect(reticle.style.left).toBe('380px')
-    expect(reticle.style.top).toBe('280px')
+    expect(getTranslation(reticle)).toEqual([380, 280])
     await wrapper.get('.context-menu .primary').trigger('click')
     expect(openMarkerCreatorDialog).toHaveBeenCalledExactlyOnceWith([-610, 0], defaultItem)
   })
@@ -347,8 +347,7 @@ describe('地图点位创建入口', () => {
       expect(direction.element.tagName).toBe('BUTTON')
       expect(wrapper.find('.reticle-direction').exists()).toBe(false)
       const reticle = wrapper.get<HTMLElement>('.placement-reticle').element
-      expect(reticle.style.left).toBe('400px')
-      expect(reticle.style.top).toBe('300px')
+      expect(getTranslation(reticle)).toEqual([400, 300])
       expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('true')
       expect(openMarkerCreatorDialog).not.toHaveBeenCalled()
 
@@ -367,8 +366,7 @@ describe('地图点位创建入口', () => {
     height.value = 800
     await nextTick()
     const reticle = wrapper.get<HTMLElement>('.placement-reticle').element
-    expect(reticle.style.left).toBe('400px')
-    expect(reticle.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([400, 300])
   })
 
   it('回中时按 Escape 退出，重新选址不受上一轮动画影响', async () => {
@@ -385,8 +383,7 @@ describe('地图点位创建入口', () => {
     vi.advanceTimersByTime(400)
     await nextTick()
     const reticle = wrapper.get<HTMLElement>('.placement-reticle').element
-    expect(reticle.style.left).toBe('350px')
-    expect(reticle.style.top).toBe('240px')
+    expect(getTranslation(reticle)).toEqual([350, 240])
     expect(wrapper.get('.context-menu').element.hasAttribute('inert')).toBe(false)
   })
 
@@ -448,21 +445,19 @@ describe('地图点位创建入口', () => {
     expect(lock.attributes('aria-checked')).toBe('true')
     expect(reticle.classList.contains('locked-reticle')).toBe(true)
     expect(reticle.classList.contains('draggable-reticle')).toBe(false)
-    expect(reticle.style.left).toBe('450px')
-    expect(reticle.style.top).toBe('350px')
+    expect(getTranslation(reticle)).toEqual([450, 350])
 
     pointer(reticle, 'pointerdown', [450, 350])
     pointer(reticle, 'pointerup', [470, 370])
     expect(capture.setPointerCapture).toHaveBeenCalledOnce()
     setDeckProps.mockClear()
     const menu = wrapper.get<HTMLElement>('.context-menu').element
-    const menuLeft = menu.style.left
+    const [menuX] = getTranslation(menu)
     MapSubject.dragStart.next(mapEvent([200, 220]))
     viewState.value = { target: [85, 100], zoom: 2 }
     await nextTick()
-    expect(reticle.style.left).toBe('360px')
-    expect(reticle.style.top).toBe('240px')
-    expect(menu.style.left).not.toBe(menuLeft)
+    expect(getTranslation(reticle)).toEqual([360, 240])
+    expect(getTranslation(menu)[0]).not.toBe(menuX)
     expect(setDeckProps).not.toHaveBeenCalled()
 
     await wrapper.get('.context-menu .primary').trigger('click')
@@ -475,13 +470,11 @@ describe('地图点位创建入口', () => {
     const reticle = wrapper.get<HTMLElement>('.placement-reticle').element
     expect(wrapper.find('.reticle-guides').exists()).toBe(true)
     expect(reticle.classList.contains('locked-reticle')).toBe(true)
-    expect(reticle.style.left).toBe('400px')
-    expect(reticle.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([400, 300])
 
     viewState.value.target = [-500, 70]
     await nextTick()
-    expect(reticle.style.left).toBe('1500px')
-    expect(reticle.style.top).toBe('280px')
+    expect(getTranslation(reticle)).toEqual([1500, 280])
     expect(wrapper.get('.reticle-guide-axis.horizontal').isVisible()).toBe(true)
     expect(wrapper.get('.reticle-guide-axis.vertical').isVisible()).toBe(false)
     expect(wrapper.get('.reticle-direction').attributes('data-edge')).toBe('right')
@@ -494,20 +487,18 @@ describe('地图点位创建入口', () => {
     expect(lock.attributes('aria-checked')).toBe('true')
     viewState.value.target = [-250, 82]
     await nextTick()
-    expect(nextReticle.style.left).toBe('-100px')
+    expect(getTranslation(nextReticle)[0]).toBe(-100)
     expect(wrapper.get('.reticle-direction').attributes('data-edge')).toBe('left')
     await lock.trigger('click')
     expect(preference.lockPlacementReticle).toBe(false)
     expect(nextReticle.classList.contains('draggable-reticle')).toBe(true)
-    expect(nextReticle.style.left).toBe('0px')
-    expect(nextReticle.style.top).toBe('276px')
+    expect(getTranslation(nextReticle)).toEqual([0, 276])
     expect(wrapper.find('.reticle-guides').exists()).toBe(true)
     expect(wrapper.find('.reticle-direction').exists()).toBe(false)
 
     viewState.value.target = [-260, 85]
     await nextTick()
-    expect(nextReticle.style.left).toBe('0px')
-    expect(nextReticle.style.top).toBe('276px')
+    expect(getTranslation(nextReticle)).toEqual([0, 276])
   })
 
   it('锁定点在视口外时，可用仍在视口内的横线微调地图纵坐标', async () => {
@@ -535,8 +526,7 @@ describe('地图点位创建入口', () => {
     await nextTick()
     expect(capture.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(1)
     const reticle = wrapper.get<HTMLElement>('.placement-reticle').element
-    expect(reticle.style.left).toBe('2600px')
-    expect(reticle.style.top).toBe('300px')
+    expect(getTranslation(reticle)).toEqual([2600, 300])
     expect(setDeckProps).toHaveBeenLastCalledWith(
       expect.objectContaining({ viewState: { target: [50, 70], zoom: 0 } }),
     )
@@ -561,9 +551,10 @@ describe('地图点位创建入口', () => {
 
     viewState.value.target = [300, 300]
     await nextTick()
-    const badge = wrapper.get('.reticle-direction')
+    const badge = wrapper.get<HTMLElement>('.reticle-direction')
     expect(badge.attributes('data-edge')).toBe('top')
-    expect(menu.style.top).toBe('52px')
+    expect(getTranslation(badge.element)).toEqual([87.5, 24])
+    expect(getTranslation(menu)[1]).toBe(52)
     expect(wrapper.get('.reticle-guide-axis.horizontal').isVisible()).toBe(false)
     expect(wrapper.get('.reticle-guide-axis.vertical').isVisible()).toBe(false)
     expect(wrapper.get('.reticle-direction-note').text()).toContain('点击箭头移回锁定点')
@@ -571,7 +562,8 @@ describe('地图点位创建入口', () => {
     viewState.value.target = [300, -180]
     await nextTick()
     expect(badge.attributes('data-edge')).toBe('bottom')
-    expect(parseFloat(menu.style.top)).toBeLessThan(576)
+    expect(getTranslation(badge.element)).toEqual([87.5, 576])
+    expect(getTranslation(menu)[1]).toBeLessThan(576)
     expect(wrapper.get('.context-menu').element).toBe(menu)
     expect(wrapper.get('input[aria-label="三角朝向"]').element).toBe(heading.element)
     expect(wrapper.find('svg g[transform="rotate(90)"]').exists()).toBe(true)
@@ -637,8 +629,7 @@ describe('地图点位创建入口', () => {
     await nextTick()
 
     const reticle = wrapper.get('.placement-reticle').element as HTMLElement
-    expect(reticle.style.left).toBe('790px')
-    expect(reticle.style.top).toBe('590px')
+    expect(getTranslation(reticle)).toEqual([790, 590])
     const menu = wrapper.get('.context-menu').element as HTMLElement
     expect(menu.style.transformOrigin).toBe('right bottom')
 
@@ -657,26 +648,23 @@ describe('地图点位创建入口', () => {
       offsetTop: { value: 9 },
       offsetHeight: { value: 44 },
     })
-    expect(reticle.style.left).toBe('240px')
-    expect(reticle.style.top).toBe('250px')
-    const menuLeft = menu.style.left
+    expect(getTranslation(reticle)).toEqual([240, 250])
+    const [menuX] = getTranslation(menu)
 
     mockPointerCapture(reticle)
     pointer(reticle, 'pointerdown', [242, 250])
     pointer(reticle, 'pointermove', [282, 280])
     pointer(reticle, 'pointerup', [282, 280])
     await nextTick()
-    expect(reticle.style.left).toBe('280px')
-    expect(reticle.style.top).toBe('280px')
-    expect(menu.style.left).not.toBe(menuLeft)
-    expect(menu.style.top).toBe('249px')
+    expect(getTranslation(reticle)).toEqual([280, 280])
+    expect(getTranslation(menu)[0]).not.toBe(menuX)
+    expect(getTranslation(menu)[1]).toBe(249)
 
     MapSubject.dragStart.next(mapEvent([200, 220]))
     viewState.value = { target: [70, 90], zoom: 2 }
     MapSubject.click.next(mapEvent([200, 220]))
     await nextTick()
-    expect(reticle.style.left).toBe('280px')
-    expect(reticle.style.top).toBe('280px')
+    expect(getTranslation(reticle)).toEqual([280, 280])
     expect(openMarkerCreatorDialog).not.toHaveBeenCalled()
 
     await addButton.trigger('click')
@@ -696,8 +684,7 @@ describe('地图点位创建入口', () => {
     pointer(reticle, 'pointermove', [300, 200])
     await nextTick()
     expect(capture.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(1)
-    expect(reticle.style.left).toBe('800px')
-    expect(reticle.style.top).toBe('0px')
+    expect(getTranslation(reticle)).toEqual([800, 0])
     const horizontal = wrapper.get<HTMLElement>('.reticle-guide-axis.horizontal').element
     const vertical = wrapper.get<HTMLElement>('.reticle-guide-axis.vertical').element
     expect(horizontal.style.getPropertyValue('--guide-center-offset')).toBe('0px')
@@ -705,7 +692,7 @@ describe('地图点位创建入口', () => {
 
     width.value = 600
     await nextTick()
-    expect(reticle.style.left).toBe('600px')
+    expect(getTranslation(reticle)[0]).toBe(600)
     const exit = wrapper
       .findAll('.context-menu button')
       .find(button => button.text() === '退出创建模式')
@@ -716,7 +703,7 @@ describe('地图点位创建入口', () => {
     expect(openMarkerCreatorDialog).not.toHaveBeenCalled()
 
     await wrapper.get('.placement-trigger').trigger('click')
-    expect(wrapper.get<HTMLElement>('.placement-reticle').element.style.left).toBe('300px')
+    expect(getTranslation(wrapper.get<HTMLElement>('.placement-reticle').element)[0]).toBe(300)
   })
 
   it('没有创建权限时右键仍能打开系统设置', async () => {

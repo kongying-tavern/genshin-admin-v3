@@ -79,7 +79,8 @@ const guides = computed(() =>
 
 .reticle-guide-axis.horizontal {
   --guide-direction: to right;
-  inset: var(--guide-hit-start) 0 auto;
+  inset: 0 0 auto;
+  transform: translateY(var(--guide-hit-start));
   height: var(--guide-hit-size);
   grid-template-columns: var(--guide-tracks);
   cursor: ns-resize;
@@ -87,7 +88,8 @@ const guides = computed(() =>
 
 .reticle-guide-axis.vertical {
   --guide-direction: to bottom;
-  inset: 0 auto 0 var(--guide-hit-start);
+  inset: 0 auto 0 0;
+  transform: translateX(var(--guide-hit-start));
   width: var(--guide-hit-size);
   grid-template-rows: var(--guide-tracks);
   cursor: ew-resize;
@@ -119,15 +121,15 @@ const guides = computed(() =>
 }
 
 .horizontal .reticle-guide::before {
-  inset: var(--guide-center-offset) 0 auto;
+  inset: 0 0 auto;
   height: 1px;
-  translate: 0 -50%;
+  transform: translateY(calc(var(--guide-center-offset) - 50%));
 }
 
 .vertical .reticle-guide::before {
-  inset: 0 auto 0 var(--guide-center-offset);
+  inset: 0 auto 0 0;
   width: 1px;
-  translate: -50% 0;
+  transform: translateX(calc(var(--guide-center-offset) - 50%));
 }
 
 @media (hover: hover) {
