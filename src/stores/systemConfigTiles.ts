@@ -39,20 +39,39 @@ export interface ResolvedAreaTileConfig {
   fragments: TileConfigFragment[]
 }
 
-/** 按实际请求的底图编码和扩展名去重，地区别名共享一份资源。 */
-export const getTileResourceDigest = (
+export interface TileResourceEntry {
+  code: string
+  extension: string
+  areaCodes: string[]
+}
+
+export interface TileResourceManifest {
+  entries: TileResourceEntry[]
+  digest: string | null
+}
+
+/** 按请求资源汇总引用地区。缓存摘要仅使用底图编码和扩展名。 */
+export const getTileResourceManifest = (
   resolvedTiles: ReadonlyMap<string, ResolvedAreaTileConfig>,
-): string | null => {
-  const resources = new Set<string>()
-  for (const { config } of resolvedTiles.values()) {
+): TileResourceManifest => {
+  const resources = new Map<string, TileResourceEntry>()
+  for (const [areaCode, { config }] of resolvedTiles) {
     const { code, extension } = config.tile
     const fileExtension = extension ?? 'png'
-    if (isCacheableTileResource(code, fileExtension)) {
-      resources.add(JSON.stringify([code, fileExtension]))
-    }
+    if (!isCacheableTileResource(code, fileExtension)) continue
+
+    const key = JSON.stringify([code, fileExtension])
+    const entry = resources.get(key)
+    if (entry) entry.areaCodes.push(areaCode)
+    else resources.set(key, { code, extension: fileExtension, areaCodes: [areaCode] })
   }
-  if (!resources.size) return null
-  return md5(JSON.stringify([...resources].sort()))
+  const keys = [...resources.keys()].sort()
+  const entries = keys.map(key => {
+    const entry = resources.get(key)!
+    entry.areaCodes.sort()
+    return entry
+  })
+  return { entries, digest: keys.length ? md5(JSON.stringify(keys)) : null }
 }
 
 const DEFAULT_SOURCE = '代码默认值'

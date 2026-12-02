@@ -148,6 +148,10 @@ export const useMapConfigViewer = () => {
     areasLoading: areaStore.updateLoading,
     hasBeta: accessStore.hasBeta,
     areas: areas.value,
+    tileManifest: dadianStore.tileResourceManifest,
+    formalTileManifest: dadianStore.hasBetaTiles
+      ? dadianStore.formalTileResourceManifest
+      : undefined,
     resources: resources.value,
   }))
 }

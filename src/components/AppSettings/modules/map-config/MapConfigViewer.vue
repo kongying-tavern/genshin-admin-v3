@@ -5,6 +5,7 @@ import { useId } from 'vue'
 import MapConfigCoordinates from './MapConfigCoordinates.vue'
 import MapConfigFragment from './MapConfigFragment.vue'
 import MapConfigOverlayTree from './MapConfigOverlayTree.vue'
+import MapConfigTileManifest from './MapConfigTileManifest.vue'
 
 const props = defineProps<{
   model: MapConfigViewerModel
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 
 const sections = [
   { key: 'map', label: '底图与坐标' },
+  { key: 'tiles', label: '地图资源清单' },
   { key: 'layers', label: '叠层与插件' },
   { key: 'raw', label: '配置原文' },
   { key: 'resources', label: '全局资源' },
@@ -98,7 +100,10 @@ const formatValue = (value: unknown) => {
         </label>
       </div>
 
-      <label v-if="activeSection !== 'resources' && model.areas.length" class="viewer-area">
+      <label
+        v-if="activeSection !== 'resources' && activeSection !== 'tiles' && model.areas.length"
+        class="viewer-area"
+      >
         <span>浏览地区</span>
         <select v-model="selectedAreaCode">
           <option v-for="area in model.areas" :key="area.code" :value="area.code">
@@ -111,7 +116,14 @@ const formatValue = (value: unknown) => {
     <div ref="content" class="viewer-scroll">
       <p v-if="model.loading" role="status" class="viewer-state">正在加载系统配置…</p>
       <div :key="detailGeneration" class="viewer-content">
-        <template v-if="activeSection === 'resources'">
+        <MapConfigTileManifest
+          v-if="activeSection === 'tiles'"
+          :effective="model.tileManifest"
+          :formal="model.formalTileManifest"
+          :areas="model.areas"
+        />
+
+        <template v-else-if="activeSection === 'resources'">
           <section v-for="group in model.resources" :key="group.key" class="viewer-section">
             <h3 class="resource-heading">
               {{ group.label }} <code>{{ group.key }}</code>

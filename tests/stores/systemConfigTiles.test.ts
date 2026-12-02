@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from 'vitest'
-import { getTileResourceDigest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
+import { getTileResourceManifest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
 
 describe('地区底图配置解析', () => {
   it('区分点位原点、视口中心和瓦片边界，并保留引用模板原文', () => {
@@ -138,9 +138,28 @@ describe('地区底图配置解析', () => {
   })
 })
 
-describe('地区底图资源摘要', () => {
-  const digest = (tiles: DTO.DadianJSON['tiles']) =>
-    getTileResourceDigest(resolveSystemConfigTiles({ tiles }, false))
+describe('地区底图资源清单', () => {
+  const manifest = (tiles: DTO.DadianJSON['tiles']) =>
+    getTileResourceManifest(resolveSystemConfigTiles({ tiles }, false))
+  const digest = (tiles: DTO.DadianJSON['tiles']) => manifest(tiles).digest
+
+  it('按资源和引用地区稳定排序，摘要兼容现有 OPFS 版本', () => {
+    const tiles = {
+      'A:SUMMER': { code: 'summer' },
+      'A:MD': { code: 'overworld' },
+      'A:ALT': { code: 'overworld', extension: 'webp' },
+      'A:LY': { code: 'overworld', extension: 'png' },
+    }
+    const original = manifest(tiles)
+    expect(original.entries).toEqual([
+      { code: 'overworld', extension: 'png', areaCodes: ['A:LY', 'A:MD'] },
+      { code: 'overworld', extension: 'webp', areaCodes: ['A:ALT'] },
+      { code: 'summer', extension: 'png', areaCodes: ['A:SUMMER'] },
+    ])
+    // 旧格式对三个已序列化的资源键排序，再序列化数组并计算 MD5。
+    expect(original.digest).toBe('9ce75b7e4290aab9a6f28b6f38b9907b')
+    expect(manifest(Object.fromEntries(Object.entries(tiles).reverse()))).toEqual(original)
+  })
 
   it('使用地区继承和 Beta 覆盖后实际生效的底图编码和扩展名', () => {
     const areaCode = 'A:SIMULANKA:MAIN'
@@ -154,8 +173,8 @@ describe('地区底图资源摘要', () => {
         '希穆兰卡-base': { code: 'simulanka-beta', extension: 'jpg' },
       },
     }
-    const formal = getTileResourceDigest(resolveSystemConfigTiles(config, false))
-    const beta = getTileResourceDigest(resolveSystemConfigTiles(config, true))
+    const formal = getTileResourceManifest(resolveSystemConfigTiles(config, false)).digest
+    const beta = getTileResourceManifest(resolveSystemConfigTiles(config, true)).digest
     expect(formal).toBe(digest({ [areaCode]: { code: 'simulanka' } }))
     expect(beta).toMatch(/^[0-9a-f]{32}$/)
     expect(beta).toBe(digest({ [areaCode]: { code: 'simulanka-beta', extension: 'webp' } }))
@@ -197,8 +216,8 @@ describe('地区底图资源摘要', () => {
       'A:PATH': { code: 'test', extension: 'part/png' },
       孤立模板: { code: 'unused' },
     }
-    expect(digest({})).toBeNull()
-    expect(digest(invalid)).toBeNull()
+    expect(manifest({})).toEqual({ entries: [], digest: null })
+    expect(manifest(invalid)).toEqual({ entries: [], digest: null })
     const area = { 'A:VALID': { code: 'map' } }
     expect(digest({ ...invalid, ...area })).toBe(digest(area))
     expect(digest({ 'A:VALID': { code: ' map ' } })).not.toBe(digest(area))

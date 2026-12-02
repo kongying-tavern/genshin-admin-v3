@@ -1,3 +1,5 @@
+import type { TileResourceManifest } from '@/stores/systemConfigTiles'
+
 export interface MapConfigFragment {
   label: string
   path: string
@@ -60,6 +62,8 @@ export interface MapConfigViewerModel {
   areasLoading?: boolean
   hasBeta: boolean
   areas: MapConfigArea[]
+  tileManifest: TileResourceManifest
+  formalTileManifest?: TileResourceManifest
   resources: MapConfigResourceGroup[]
 }
 

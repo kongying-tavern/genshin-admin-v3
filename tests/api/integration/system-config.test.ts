@@ -5,7 +5,7 @@ import { isEqual } from 'lodash'
 import { assert, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getSystemConfig } from '@/api/config'
 import { isCacheableTileResource } from '@/packages/map/src/utils/tileUrl'
-import { getTileResourceDigest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
+import { getTileResourceManifest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
 import {
   isBz2Archive,
   probeSystemConfigArchive,
@@ -171,13 +171,14 @@ describe.skipIf(skipUnavailable)('集成：系统订阅配置归档', () => {
     assert(otherArea, '订阅配置缺少可渲染的非主图资源，无法验证独立底图换版')
     const [areaCode, area] = otherArea
     const { tile } = area.config
-    const original = getTileResourceDigest(resolved)
+    const original = getTileResourceManifest(resolved).digest
     assert(original, '订阅配置没有可缓存的底图资源')
 
     // 仅覆盖内存中的 Beta 配置，复用真实地区、模板和正式底图。
     const digestWith = (overrides: NonNullable<DTO.DadianJSON['tilesBeta']>) => {
       const tilesBeta = { ...config.tilesBeta, ...overrides }
-      return getTileResourceDigest(resolveSystemConfigTiles({ ...config, tilesBeta }, true))
+      return getTileResourceManifest(resolveSystemConfigTiles({ ...config, tilesBeta }, true))
+        .digest
     }
     const current = config.tilesBeta?.[areaCode]
     const alternateCode = `test-${crypto.randomUUID()}`

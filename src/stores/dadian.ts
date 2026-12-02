@@ -5,7 +5,7 @@ import { validateDadianJSON } from '@/configs'
 import { cache } from '@/database'
 import { Zip } from '@/utils'
 import { useAccessStore } from './access'
-import { getTileResourceDigest, resolveSystemConfigTiles } from './systemConfigTiles'
+import { getTileResourceManifest, resolveSystemConfigTiles } from './systemConfigTiles'
 import { useUserStore } from './user'
 
 const getDigest = async (data: ArrayBuffer) => {
@@ -70,15 +70,23 @@ export const useDadianStore = defineStore('system-config', () => {
   const resolvedTileConfigs = computed(() =>
     hasBetaTiles.value ? resolveSystemConfigTiles(raw.value, true) : formalTileConfigs.value,
   )
-  const formalDigest = computed(() => getTileResourceDigest(formalTileConfigs.value))
+  const formalTileResourceManifest = computed(() =>
+    getTileResourceManifest(formalTileConfigs.value),
+  )
+  const tileResourceManifest = computed(() =>
+    hasBetaTiles.value
+      ? getTileResourceManifest(resolvedTileConfigs.value)
+      : formalTileResourceManifest.value,
+  )
   const tileCacheVersion = computed(() => {
     // 兼容原发布流程在同路径换图时更新 base0；独立底图可以没有这个标识。
-    const formal = [formalDigest.value, tileVersions.value.formal?.trim() || null]
+    const formalDigest = formalTileResourceManifest.value.digest
+    const formal = [formalDigest, tileVersions.value.formal?.trim() || null]
     if (!hasBetaTiles.value) {
-      return formalDigest.value && JSON.stringify(['resources-v1', formal])
+      return formalDigest && JSON.stringify(['resources-v1', formal])
     }
     // 私有瓦片也可能取自正式图源，两份清单均参与换版。
-    const betaDigest = getTileResourceDigest(resolvedTileConfigs.value)
+    const betaDigest = tileResourceManifest.value.digest
     const beta = [betaDigest, tileVersions.value.beta?.trim() || null]
     return betaDigest && JSON.stringify(['resources-v1', formal, beta])
   })
@@ -186,6 +194,8 @@ export const useDadianStore = defineStore('system-config', () => {
     tileVersions,
     hasBetaTiles,
     resolvedTileConfigs,
+    formalTileResourceManifest,
+    tileResourceManifest,
     tileCacheVersion,
     meta,
     nameCardList,

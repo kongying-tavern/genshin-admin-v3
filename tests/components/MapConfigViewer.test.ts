@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, toRaw } from 'vue'
 import ModuleMapSetting from '@/components/AppSettings/modules/ModuleMapSetting.vue'
 import MapConfigViewer from '@/components/AppSettings/modules/map-config/MapConfigViewer.vue'
-import { resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
+import { getTileResourceManifest, resolveSystemConfigTiles } from '@/stores/systemConfigTiles'
 import { resolveMarkerExtras, resolveOverlayConfig } from '@/stores/systemConfigLayers'
 
 const mondstadt = 'A:MD:MONDSTADT'
@@ -54,16 +54,18 @@ const fixture: DTO.DadianJSON = {
   },
 }
 
+const areas = [
+  { code: mondstadt, name: '蒙德' },
+  { code: simulanka, name: '希穆兰卡' },
+  { code: betaArea, name: '测试地区' },
+]
+
 const state = reactive({
   hasBeta: false,
   raw: fixture,
   loading: false,
   digest: 'fixture-digest',
-  areaList: [
-    { code: mondstadt, name: '蒙德' },
-    { code: simulanka, name: '希穆兰卡' },
-    { code: betaArea, name: '测试地区' },
-  ],
+  areaList: areas,
   preference: { areaCode: simulanka, settingActivedKey: 'mapsetting', presets: [] },
 })
 
@@ -77,6 +79,15 @@ vi.mock('@/stores/dadian', () => ({
     },
     get loading() {
       return state.loading
+    },
+    get hasBetaTiles() {
+      return state.hasBeta && Object.keys(state.raw.tilesBeta ?? {}).length > 0
+    },
+    get formalTileResourceManifest() {
+      return getTileResourceManifest(resolveSystemConfigTiles(state.raw, false))
+    },
+    get tileResourceManifest() {
+      return getTileResourceManifest(resolveSystemConfigTiles(state.raw, state.hasBeta))
     },
     get meta() {
       return {
@@ -160,11 +171,81 @@ describe('地图设置配置查看器', () => {
     state.hasBeta = false
     state.raw = fixture
     state.digest = 'fixture-digest'
+    state.areaList = areas
     state.preference.areaCode = simulanka
     wrapper = mountMapSettings()
   })
 
   afterEach(() => wrapper.unmount())
+
+  it('地区列表为空时仍展示正式清单，共享底图的一行列出全部引用地区', async () => {
+    state.areaList = []
+    await button('查看配置').trigger('click')
+    await chooseView('地图资源清单')
+
+    const formal = getTileResourceManifest(resolveSystemConfigTiles(fixture, false))
+    expect(wrapper.text()).toContain(formal.digest!)
+    const rows = wrapper.get('table').findAll('tbody tr')
+    expect(rows).toHaveLength(1)
+    const row = rows[0]
+    expect(row.text()).toContain('map1')
+    expect(row.text()).toContain('png')
+    const references = row.get<HTMLDetailsElement>('details')
+    references.element.open = true
+    await references.trigger('toggle')
+    expect(references.text()).toContain(mondstadt)
+    expect(references.text()).toContain(simulanka)
+    expect(wrapper.text()).not.toContain('beta-only')
+  })
+
+  it('Beta 生效清单与正式清单可切换，随权限和配置刷新', async () => {
+    state.hasBeta = true
+    await button('查看配置').trigger('click')
+    await chooseView('地图资源清单')
+
+    const scopeSelector = '[aria-label="地图资源清单"] select'
+    const scope = wrapper.get<HTMLSelectElement>(scopeSelector)
+    const effective = getTileResourceManifest(resolveSystemConfigTiles(fixture, true))
+    expect(scope.element.labels?.[0].textContent).toContain('资源清单范围')
+    expect(scope.element.value).toBe('effective')
+    expect(wrapper.text()).toContain(effective.digest!)
+    expect(wrapper.get('table').text()).toContain('beta-only')
+    await scope.setValue('formal')
+    expect(wrapper.get('table').text()).toContain('map1')
+    expect(wrapper.get('table').text()).not.toContain('beta-only')
+
+    await scope.setValue('effective')
+    state.hasBeta = false
+    await flushPromises()
+    expect(wrapper.get('table').text()).not.toContain('beta-only')
+    expect(wrapper.find('option[value="effective"]').exists()).toBe(false)
+    state.hasBeta = true
+    await flushPromises()
+    expect(wrapper.get<HTMLSelectElement>(scopeSelector).element.value).toBe('effective')
+    expect(wrapper.get('table').text()).toContain('beta-only')
+
+    state.raw = {
+      ...fixture,
+      tilesBeta: { [betaArea]: { code: 'beta-refreshed', extension: 'webp' } },
+    }
+    state.digest = 'refreshed'
+    await flushPromises()
+    const updated = getTileResourceManifest(resolveSystemConfigTiles(state.raw, true))
+    expect(wrapper.text()).toContain(updated.digest!)
+    expect(wrapper.text()).not.toContain(effective.digest!)
+    const table = wrapper.get('table')
+    expect(table.text()).toContain('beta-refreshed')
+    expect(table.text()).toContain('webp')
+    expect(table.text()).not.toContain('beta-only')
+  })
+
+  it('未被任何地区引用的模板不出现在空清单中', async () => {
+    state.raw = { tiles: { 未引用模板: { code: 'unused-code' } } }
+    await button('查看配置').trigger('click')
+    await chooseView('地图资源清单')
+    expect(wrapper.text()).not.toContain('unused-code')
+    expect(wrapper.get('[role="status"]').text()).toContain('暂无可缓存的地图资源')
+  })
 
   it('从地图设置打开当前地区，浏览叠层和其他地区后返回并恢复焦点', async () => {
     const initialPrefs = structuredClone(toRaw(state.preference))
