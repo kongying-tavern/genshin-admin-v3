@@ -1,6 +1,7 @@
 import type { TweakControlInfo } from '.'
 import type { MarkerVo, TweakConfigMetaVo, TweakConfigVo } from '@/api/alova/globals'
 import { ElMessage } from 'element-plus'
+import { cloneDeep } from 'lodash'
 import { useAccessStore, useMarkerStore } from '@/stores'
 import { messageFrom } from '@/utils'
 
@@ -17,37 +18,33 @@ export const useMarkerTweaks = (options: TweakHookOptions) => {
   const accessStore = useAccessStore()
   const pending = ref<number>()
   const loading = computed(() => pending.value !== undefined && pending.value === getGeneration())
-  const isDisabled = computed(() => !tweakList.value.length)
+  const isDisabled = computed(
+    () =>
+      !markerList.value.length
+      || !tweakList.value.length
+      || tweakList.value.some(({ id, modifier }) => {
+        const meta = tweakData.value.get(id)
+        return !meta || modifier.validate(meta) !== undefined
+      }),
+  )
   const isCurrent = (generation: number) =>
     getGeneration() === generation && accessStore.get('MARKER_BATCH_EDIT')
 
   const submit = async () => {
     const generation = getGeneration()
-    if (generation === undefined || loading.value || !isCurrent(generation)) return
+    if (generation === undefined || loading.value || !isCurrent(generation) || isDisabled.value)
+      return
     pending.value = generation
 
     try {
-      const markers = [...markerList.value]
-      const markerIds = markers.map(marker => marker.id!)
-      const changes = tweakList.value.map(({ id, prop, modifier, isCustom }) => ({
+      const markerIds = markerList.value.map(marker => marker.id!)
+      const tweaks = tweakList.value.map(({ id, prop, modifier }): TweakConfigVo => ({
         prop,
-        isCustom,
-        meta: tweakData.value.get(id)!,
-        options: modifier.options,
-      }))
-      const tweaks = changes.map(({ prop, meta, options }): TweakConfigVo => ({
-        prop,
-        type: options.type,
-        meta,
+        type: modifier.options.type,
+        meta: cloneDeep(tweakData.value.get(id)!),
       }))
 
-      await Promise.all(
-        changes
-          .filter(change => change.isCustom)
-          .map(({ options, meta }) => options.customModify?.(markers, meta)),
-      )
-      if (!isCurrent(generation)) return
-      if (tweaks.length) await markerStore.tweakMarkers([{ markerIds, tweaks }])
+      await markerStore.tweakMarkers([{ markerIds, tweaks }])
       if (isCurrent(generation)) ElMessage.success({ message: '批量编辑成功' })
     } catch (error) {
       if (isCurrent(generation)) {

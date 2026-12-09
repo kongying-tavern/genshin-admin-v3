@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import type { Modifier } from '../core'
-import type { TweakConfigMetaVo } from '@/api/alova/globals'
 import type { GSMarkerInfo } from '@/packages/map'
 
 defineProps<{
   modifier: Modifier
-  meta: TweakConfigMetaVo
   data: GSMarkerInfo
   oldData?: GSMarkerInfo
 }>()
@@ -15,8 +13,8 @@ defineProps<{
   <Suspense>
     <component
       :is="modifier.previewer"
-      :value="modifier.getValue(data, !oldData, meta)"
-      :old-value="oldData ? modifier.getValue(oldData, true, meta) : undefined"
+      :value="data[modifier.options.field]"
+      :old-value="oldData?.[modifier.options.field]"
       :options="modifier.options"
     />
 

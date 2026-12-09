@@ -216,7 +216,6 @@ export type Mission = MapToSchema<MissionTypeMap>
 export interface TempMarkerTypeMap {
   focus: GSMarkerInfo[]
   markerLink: MarkerVo[]
-  markerMultiSelect: GSMarkerInfo[]
   markerDragging: GSMarkerInfo[]
 }
 

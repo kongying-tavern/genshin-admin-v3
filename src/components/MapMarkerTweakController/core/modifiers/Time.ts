@@ -8,6 +8,7 @@ export class TimeModifier extends Modifier {
     super(options, {
       update: {
         label: '更新',
+        validate: ({ value }) => (Number.isSafeInteger(value) ? undefined : '请选择刷新时间'),
         modify: (data, { value = '' }) => {
           const { field } = this.options
           return { ...data, [field]: value }

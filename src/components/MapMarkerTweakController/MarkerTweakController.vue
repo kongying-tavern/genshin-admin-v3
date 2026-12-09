@@ -13,8 +13,17 @@ import { IconMouse } from './icons'
 const itemStore = useItemStore()
 const iconStore = useIconStore()
 
-const { windowInfo, shape, markerList, width, height, isMatched, closeWindow, onFinalize } =
-  useMultiSelect()
+const {
+  windowInfo,
+  shape,
+  markerList,
+  otherTileCount,
+  width,
+  height,
+  isMatched,
+  closeWindow,
+  onFinalize,
+} = useMultiSelect()
 
 const {
   tweakList,
@@ -23,7 +32,6 @@ const {
   modifiedMarkerList,
   selectedIndex,
   selectedModifier,
-  selectedMeta,
   createTweak: _createTweak,
   deleteTweak,
   clearTweaks,
@@ -120,6 +128,9 @@ onFinalize(() => {
             </div>
           </div>
 
+          <div v-if="otherTileCount" class="pt-2 text-xs text-[var(--el-text-color-secondary)]">
+            已选点位中有 {{ otherTileCount }} 个位于其他底图
+          </div>
           <div class="flex justify-end pt-2">
             <el-button
               :loading="loading"
@@ -128,7 +139,7 @@ onFinalize(() => {
               type="primary"
               @click="submit"
             >
-              应用
+              应用到 {{ markerList.length }} 个点位
             </el-button>
             <el-button :icon="Close" @click="closeWindow()"> 取消 </el-button>
           </div>
@@ -188,11 +199,7 @@ onFinalize(() => {
                 </div>
                 <template v-else>
                   <div class="h-full flex-1 overflow-hidden">
-                    <ModifierPreview
-                      :modifier="selectedModifier"
-                      :data="oldData"
-                      :meta="selectedMeta!"
-                    />
+                    <ModifierPreview :modifier="selectedModifier" :data="oldData" />
                   </div>
                   <el-divider direction="vertical" style="height: 100%" />
                   <div class="h-full flex-1 overflow-hidden">
@@ -200,7 +207,6 @@ onFinalize(() => {
                       :modifier="selectedModifier"
                       :data="newData"
                       :old-data="oldData"
-                      :meta="selectedMeta!"
                     />
                   </div>
                 </template>

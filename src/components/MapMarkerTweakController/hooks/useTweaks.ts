@@ -3,7 +3,6 @@ import type { TweakConfigMetaVo } from '@/api/alova/globals'
 import type { GSMarkerInfo } from '@/packages/map'
 import type { HiddenFlagEnum } from '@/shared'
 import { HIDDEN_FLAG_OPTIONS } from '@/shared'
-import { useArchiveStore } from '@/stores'
 import { Logger, messageFrom } from '@/utils'
 import { EnumModifier, TextModifier, TimeModifier } from '../core/modifiers'
 
@@ -11,7 +10,7 @@ interface ModifierConstructor<T> {
   new (options: ModifierConstructorOptions<T>): Modifier
 }
 
-const createFactory = <T = void>(
+const createFactory = <T>(
   ModifierClass: ModifierConstructor<T>,
   options: Omit<ModifierConstructorOptions<T>, 'type'>,
 ) => {
@@ -22,7 +21,6 @@ export interface TweakControlInfo {
   id: string
   prop: string
   modifier: Modifier
-  isCustom?: boolean
 }
 
 const textCommonOptions = [
@@ -86,11 +84,6 @@ const options = [
     children: [{ label: '更新', value: 'update' }],
   },
   {
-    label: '标记状态',
-    value: 'marked',
-    children: [{ label: '更新', value: 'update' }],
-  },
-  {
     label: '额外数据',
     value: 'extra',
     disabled: true,
@@ -112,8 +105,6 @@ const options = [
 
 export const useTweaks = (markerList: ComputedRef<GSMarkerInfo[]>) => {
   const logger = new Logger('批量修改')
-
-  const archiveStore = useArchiveStore()
 
   const modifierMap = new Map<string, (type: string) => Modifier>()
     .set(
@@ -154,46 +145,23 @@ export const useTweaks = (markerList: ComputedRef<GSMarkerInfo[]>) => {
         }, new Map<HiddenFlagEnum, string>()),
       }),
     )
-    .set(
-      'marked',
-      (() => {
-        const options = [
-          { label: '已完成', value: true },
-          { label: '未完成', value: false },
-        ]
-        return createFactory(EnumModifier<boolean>, {
-          field: 'id',
-          label: '标记状态',
-          options,
-          customModify: async (markerList, { value }) => {
-            markerList.forEach(({ id }) => {
-              archiveStore.currentArchive.body.Data_KYJG[value ? 'add' : 'delete'](id!)
-            })
-            await archiveStore.flush()
-          },
-          customGetValue: ({ id }, isOld, meta = {}) => {
-            if (isOld) return archiveStore.currentArchive.body.Data_KYJG.has(id!)
-            return meta.value
-          },
-          optionMap: options.reduce((map, option) => {
-            map.set(option.value, option.label)
-            return map
-          }, new Map<boolean, string>()),
-        })
-      })(),
-    )
 
   const tweakList = shallowRef<TweakControlInfo[]>([])
   const tweakData = ref(new Map<string, TweakConfigMetaVo>())
   const selectedIndex = ref(-1)
 
   const modifiedMarkerList = computed(() => {
-    const previewTweakList = tweakList.value.slice(0, selectedIndex.value + 1)
+    const previewTweakList = tweakList.value
+      .slice(0, selectedIndex.value + 1)
+      .map(({ modifier, id }) => {
+        const meta = tweakData.value.get(id)!
+        return { modifier, meta, valid: !modifier.validate(meta) }
+      })
     return markerList.value.map(marker =>
       previewTweakList.reduce(
-        ({ newData }, { modifier, id }) => ({
+        ({ newData }, { modifier, meta, valid }) => ({
           oldData: newData,
-          newData: modifier.modify(newData, tweakData.value.get(id)!),
+          newData: valid ? modifier.modify(newData, meta) : newData,
         }),
         { oldData: marker, newData: marker },
       ),
@@ -203,11 +171,6 @@ export const useTweaks = (markerList: ComputedRef<GSMarkerInfo[]>) => {
   const selectedModifier = computed(() => {
     if (selectedIndex.value < 0) return
     return tweakList.value[selectedIndex.value].modifier
-  })
-
-  const selectedMeta = computed(() => {
-    if (selectedIndex.value < 0) return
-    return tweakData.value.get(tweakList.value[selectedIndex.value].id)!
   })
 
   const createTweak = (value?: string[]) => {
@@ -228,7 +191,6 @@ export const useTweaks = (markerList: ComputedRef<GSMarkerInfo[]>) => {
           id,
           prop,
           modifier,
-          isCustom: modifier.options.customModify !== undefined,
         },
       ]
       tweakData.value.set(id, {})
@@ -263,7 +225,6 @@ export const useTweaks = (markerList: ComputedRef<GSMarkerInfo[]>) => {
     modifiedMarkerList,
     selectedIndex,
     selectedModifier,
-    selectedMeta,
     createTweak,
     deleteTweak,
     clearTweaks,

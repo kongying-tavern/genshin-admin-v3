@@ -29,8 +29,10 @@ const popupTarget = useWindowPopupTarget()
   <div class="w-full flex flex-col gap-2">
     <el-select-v2
       :append-to="popupTarget"
-      v-model="refreshTimeType"
+      :model-value="modelValue.value === undefined ? undefined : refreshTimeType"
+      placeholder="请选择刷新时间"
       :options="refreshTimeTypeOptions"
+      @update:model-value="refreshTimeType = $event"
     />
     <AppTimeSelect v-model="time" :disabled="!isCustom" disabled-autofucus class="h-8 flex-1" />
   </div>

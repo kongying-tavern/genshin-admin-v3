@@ -1,7 +1,7 @@
-import type { MarkerVo, TweakConfigMetaVo, TweakConfigVo } from '@/api/alova/globals'
+import type { TweakConfigMetaVo, TweakConfigVo } from '@/api/alova/globals'
 import type { GSMarkerInfo } from '@/packages/map'
 
-export type ModifierConstructorOptions<T = void> = {
+export type ModifierConstructorOptions<T = unknown> = {
   /** 旧内容表头 */
   label: string
   /**
@@ -18,31 +18,23 @@ export type ModifierConstructorOptions<T = void> = {
   field: keyof GSMarkerInfo
   /** 修改类型 */
   type: string
-  /** 用于自定义修改行为，当设置此值时，将会跳过通过接口进行的修改 */
-  customModify?: (markers: MarkerVo[], meta: TweakConfigMetaVo) => void | Promise<void>
-  /** 将会覆盖 Modifier 的 getValue 行为 */
-  customGetValue?: (data: GSMarkerInfo, isOld: boolean, meta?: TweakConfigMetaVo) => unknown
 } & T
 
 interface Strategy<T> {
   label: string
+  validate: (meta: TweakConfigMetaVo) => string | undefined
   modify: (data: T, meta: Required<TweakConfigVo>['meta']) => T
   cardComp: () => Promise<Component>
 }
 
-export abstract class Modifier<T = void> {
+export abstract class Modifier<T = unknown> {
   options: Required<ModifierConstructorOptions<T>>
 
   abstract previewer: Component
   card: Component
   typeLabel: string
+  validate: Strategy<GSMarkerInfo>['validate']
   modify: Strategy<GSMarkerInfo>['modify']
-
-  getValue = (data: GSMarkerInfo, isOld: boolean, meta?: TweakConfigMetaVo) => {
-    const { field, customGetValue } = this.options
-    if (customGetValue) return customGetValue(data, isOld, meta)
-    return data[field]
-  }
 
   constructor(
     options: ModifierConstructorOptions<T>,
@@ -60,6 +52,7 @@ export abstract class Modifier<T = void> {
 
     this.card = defineAsyncComponent(strategy.cardComp)
     this.typeLabel = strategy.label
+    this.validate = strategy.validate
     this.modify = strategy.modify
   }
 }

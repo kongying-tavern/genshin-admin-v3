@@ -81,19 +81,20 @@ describe('窗口内的地图任务', () => {
     expect(stores.success).toHaveBeenCalledTimes(1)
   })
 
-  it('批量操作窗口更换实例后，旧提交不会继续发出通用修改', async () => {
-    const custom = Promise.withResolvers<void>()
+  it('批量操作窗口更换实例后，旧请求结束不影响新窗口的提交', async () => {
+    const oldRequest = Promise.withResolvers<void>()
+    const newRequest = Promise.withResolvers<void>()
+    stores.tweakMarkers
+      .mockReturnValueOnce(oldRequest.promise)
+      .mockReturnValueOnce(newRequest.promise)
     const generation = ref(1)
-    const modify = vi.fn(() => custom.promise)
     const stage: TweakControlInfo = {
       id: 'title',
-      prop: 'markerTitle',
-      isCustom: true,
+      prop: 'title',
       modifier: new TextModifier({
         field: 'markerTitle',
         label: '标题',
-        type: 'replace',
-        customModify: modify,
+        type: 'trimLeft',
       }),
     }
     const { submit, loading } = useMarkerTweaks({
@@ -104,17 +105,23 @@ describe('窗口内的地图任务', () => {
     })
     const previous = submit()
     expect(loading.value).toBe(true)
-    expect(modify).toHaveBeenCalledTimes(1)
+    expect(stores.tweakMarkers).toHaveBeenCalledTimes(1)
     generation.value += 1
     expect(loading.value).toBe(false)
-    custom.resolve()
+    const current = submit()
+    expect(stores.tweakMarkers).toHaveBeenCalledTimes(2)
+    oldRequest.resolve()
     await previous
-    expect(stores.tweakMarkers).not.toHaveBeenCalled()
+    expect(loading.value).toBe(true)
     expect(stores.success).not.toHaveBeenCalled()
 
     stores.allowed = false
+    newRequest.resolve()
+    await current
+    expect(loading.value).toBe(false)
+    expect(stores.success).not.toHaveBeenCalled()
     await submit()
-    expect(modify).toHaveBeenCalledTimes(1)
+    expect(stores.tweakMarkers).toHaveBeenCalledTimes(2)
   })
 
   it('画布快捷键打开批量窗口后能框选，登出和卸载共用一次收尾', async () => {
@@ -142,10 +149,24 @@ describe('窗口内的地图任务', () => {
         return () => h(Owner)
       },
     })
-    const focus = reactive(new Map<string, Set<number>>())
-    const marker = { id: 123, render: { position: [10, 10] } }
+    const focus = reactive(new Map([['marker', new Set([456])]]))
+    const marker = {
+      id: 123,
+      markerTitle: '初始标题',
+      render: { position: [10, 10], tileCode: 'A' },
+    }
+    const other = { ...marker, id: 456, render: { position: [25, 25], tileCode: 'A' } }
+    const layer = ref([marker, other])
+    const visible = reactive(
+      new Map([
+        [marker.id, marker],
+        [other.id, other],
+      ]),
+    )
+    const selected = ref(new Set<number>())
+    const resolved = () => Array.from(selected.value).flatMap(id => visible.get(id) ?? [])
+    const tileCode = ref('A')
     const lock = vi.fn()
-    const temp = vi.fn()
     const finished = vi.fn()
     let controls!: ReturnType<typeof useMultiSelect>
     const Owner = defineComponent({
@@ -153,10 +174,23 @@ describe('窗口内的地图任务', () => {
         stores.shortcut = { shortcut$ }
         stores.map = {
           ...useMapMission(),
-          currentLayerMarkers: [marker],
+          get currentLayerMarkers() {
+            return layer.value
+          },
+          get batchEditMarkerIds() {
+            return new Set(resolved().map(row => row.id))
+          },
+          get batchEditMarkers() {
+            return resolved()
+          },
+          get batchEditMarkersOnTile() {
+            return resolved().filter(row => row.render.tileCode === tileCode.value)
+          },
+          setBatchEditMarkerIds: (ids: Set<number>) => {
+            selected.value = ids
+          },
           setCursor: vi.fn(),
           setViewPortLocked: lock,
-          setTempMarkers: temp,
           interaction: {
             isFocus: (layer: string, id: number) => focus.get(layer)?.has(id),
             removeFocus: (layer: string) => focus.delete(layer),
@@ -183,23 +217,55 @@ describe('窗口内的地图任务', () => {
     fireShortcut(canvas)
     await vi.waitFor(() => expect(context.reader.names()).toEqual(['点位批量操作']))
     expect(document.activeElement).toBe(canvas)
+    expect(controls.markerList.value).toEqual([])
 
-    const drag = (x: number, y: number) =>
+    const drag = (x: number, y: number, rightButton = false) =>
       ({
         info: { coordinate: [x, y] },
-        event: { leftButton: true, srcEvent: { ctrlKey: true }, center: { x, y } },
+        event: {
+          leftButton: !rightButton,
+          rightButton,
+          srcEvent: { ctrlKey: true },
+          center: { x, y },
+        },
       }) as Parameters<typeof MapSubject.drag.next>[0]
     MapSubject.dragStart.next(drag(0, 0))
     MapSubject.drag.next(drag(20, 20))
     expect(lock).toHaveBeenLastCalledWith(true)
     expect(controls.currentSelectedIds.value).toEqual(new Set([123]))
+    window.dispatchEvent(new Event('pointerup'))
+    expect(focus.get('marker')).toEqual(new Set([456]))
 
+    layer.value = [other]
+    focus.clear()
+    visible.set(marker.id, { ...marker, markerTitle: '同步后的标题' })
+    expect(controls.markerList.value.map(row => row.markerTitle)).toEqual(['同步后的标题'])
+    tileCode.value = 'B'
+    expect(controls.otherTileCount.value).toBe(1)
+    tileCode.value = 'A'
+    expect(controls.otherTileCount.value).toBe(0)
+    MapSubject.dragStart.next(drag(20, 20))
+    MapSubject.drag.next(drag(30, 30))
+    window.dispatchEvent(new Event('pointerup'))
+    expect(controls.currentSelectedIds.value).toEqual(new Set([123, 456]))
+    MapSubject.dragStart.next(drag(0, 0, true))
+    MapSubject.drag.next(drag(20, 20, true))
+    window.dispatchEvent(new Event('pointerup'))
+    expect(controls.currentSelectedIds.value).toEqual(new Set([456]))
+    visible.delete(other.id)
+    expect(controls.markerList.value).toEqual([])
+
+    focus.set('marker', new Set([123]))
     context.clearWindow('logout')
     expect(lock).toHaveBeenLastCalledWith(false)
-    expect(temp).toHaveBeenLastCalledWith('markerMultiSelect', [])
+    expect(selected.value.size).toBe(0)
     expect(controls.isMatched.value).toBe(false)
     expect(controls.shape.value).toBeUndefined()
+    expect(focus.get('marker')).toEqual(new Set([123]))
+    fireShortcut(canvas)
+    await vi.waitFor(() => expect(context.reader.names()).toEqual(['点位批量操作']))
+    expect(controls.markerList.value).toEqual([])
     wrapper.unmount()
-    expect(finished).toHaveBeenCalledTimes(1)
+    expect(finished).toHaveBeenCalledTimes(2)
   })
 })

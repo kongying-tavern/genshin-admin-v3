@@ -23,6 +23,9 @@ interface MarkerHookOptions {
   itemStore: ReturnType<typeof useItemStore>
 }
 
+const byMapY = (left: GSMarkerInfo, right: GSMarkerInfo) =>
+  left.render.position[1] - right.render.position[1]
+
 export const useMarkers = (options: MarkerHookOptions) => {
   const { archiveStore, markerStore, tileStore, areaStore, itemStore } = options
   const sync = useMapEntitySync()
@@ -138,6 +141,31 @@ export const useMarkers = (options: MarkerHookOptions) => {
 
   const staticMarkerIds = computed(() => new Set(staticMarkers.value.map(marker => marker.id!)))
 
+  // 批量编辑会话只持有 ID。筛选器决定可以框选哪些点，已选点始终从可见的最新记录读取。
+  const requestedBatchIds = shallowRef(new Set<number>())
+  const setBatchEditMarkerIds = (ids: Set<number>) => {
+    if (ids.size === requestedBatchIds.value.size && ids.isSubsetOf(requestedBatchIds.value)) return
+    requestedBatchIds.value = ids
+  }
+  const batchEditMarkers = computed(() => {
+    if (!requestedBatchIds.value.size) return []
+    const rows = Array.from(requestedBatchIds.value).flatMap(
+      id => markerStore.getVisibleMarker(id) ?? [],
+    )
+    return createRenderMarkers(rows, {
+      tileConfigs: tileStore.mergedTileConfigs,
+      areaIdMap: areaStore.areaIdMap,
+      itemIdMap: itemStore.itemIdMap,
+      isTemporary: true,
+    }).sort(byMapY)
+  })
+  const batchEditMarkerIds = computed(
+    () => new Set(batchEditMarkers.value.map(marker => marker.id!)),
+  )
+  const batchEditMarkersOnTile = computed(() =>
+    batchEditMarkers.value.filter(marker => marker.render.tileCode === tileStore.currentTileCode),
+  )
+
   /** 临时点位集合 */
   const tempSources = shallowRef(new Map<keyof TempMarkerTypeMap, MarkerVo[]>())
   const tempMarkerMap = computed(() => {
@@ -170,13 +198,14 @@ export const useMarkers = (options: MarkerHookOptions) => {
     () => sync.scope,
     () => {
       tempSources.value = new Map()
+      setBatchEditMarkerIds(new Set())
     },
     { flush: 'sync' },
   )
 
   /** 未去重的临时点位 */
   const undifferentiated = computed(() => {
-    const markers: GSMarkerInfo[] = []
+    const markers = [...batchEditMarkersOnTile.value]
     tempMarkerMap.value.forEach(typeMarkers => {
       markers.push(...typeMarkers)
     })
@@ -224,29 +253,16 @@ export const useMarkers = (options: MarkerHookOptions) => {
    * 所属于当前底图的点位，不含临时点位
    * @note 根据 y 轴排序使得下方点位可以遮挡上方点位，降低视觉复杂度
    */
-  const currentLayerMarkers = computed(() => {
-    return staticMarkers.value.toSorted(
-      (
-        {
-          render: {
-            position: { 1: y1 },
-          },
-        },
-        {
-          render: {
-            position: { 1: y2 },
-          },
-        },
-      ) => {
-        return y1 - y2
-      },
-    )
-  })
+  const currentLayerMarkers = computed(() => staticMarkers.value.toSorted(byMapY))
 
   /**
    * 地图全部可见点位，包含临时点位
    */
-  const currentMarkers = computed(() => currentLayerMarkers.value.concat(tempMarkers.value))
+  const currentMarkers = computed(() =>
+    tempMarkers.value.length
+      ? currentLayerMarkers.value.concat(tempMarkers.value)
+      : currentLayerMarkers.value,
+  )
 
   const currentMarkerIds = computed(() => currentMarkers.value.map(marker => marker.id!))
 
@@ -258,6 +274,10 @@ export const useMarkers = (options: MarkerHookOptions) => {
   )
 
   return {
+    batchEditMarkerIds,
+    batchEditMarkers,
+    batchEditMarkersOnTile,
+    setBatchEditMarkerIds,
     markersGroupByTile,
     currentLayerMarkers,
     currentMarkers,

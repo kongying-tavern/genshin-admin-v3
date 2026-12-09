@@ -3,6 +3,7 @@ import { useSubscription } from '@vueuse/rxjs'
 import { filter } from 'rxjs'
 import { GSMarkerLayer } from '@/packages/map'
 import { MapSubject } from '@/shared'
+import { MultiSelect } from '@/shared/enum'
 import { useArchiveStore, useIconStore, useMapStateStore, usePreferenceStore } from '@/stores'
 
 export const useMarkerLayer = () => {
@@ -16,7 +17,10 @@ export const useMarkerLayer = () => {
     () => new Map(),
   )
 
-  const { isProcessing } = mapStateStore.subscribeMission('markerMultiSelect', () => '')
+  const { data: selectionMode, isProcessing } = mapStateStore.subscribeMission(
+    'markerMultiSelect',
+    () => '',
+  )
 
   // 点位 focus
   useSubscription(
@@ -65,9 +69,10 @@ export const useMarkerLayer = () => {
     const hoverMarkerIds = mapStateStore.interaction.hoverElements.get(key) as
       | Set<number>
       | undefined
-    const focusMarkerIds = mapStateStore.interaction.focusElements.get(key) as
-      | Set<number>
-      | undefined
+    const focusMarkerIds =
+      selectionMode.value === MultiSelect.MarkerTweak
+        ? mapStateStore.batchEditMarkerIds
+        : (mapStateStore.interaction.focusElements.get(key) as Set<number> | undefined)
     const markedMarkerIds = archiveStore.currentArchive.body.Data_KYJG as Set<number>
 
     return new GSMarkerLayer({

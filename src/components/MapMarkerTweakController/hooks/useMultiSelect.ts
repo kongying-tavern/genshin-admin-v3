@@ -4,7 +4,6 @@ import KDBush from 'kdbush'
 import { filter, finalize, fromEvent, map, merge, switchMap, takeUntil, tap } from 'rxjs'
 import { useAppWindow } from '@/components'
 import { useWindowWorkspace } from '@/components/AppWindow/hooks/windowWorkspace'
-import { GSMarkerLayer } from '@/packages/map'
 import {
   globalPointerup$,
   mapCanvasRef,
@@ -14,9 +13,6 @@ import {
 } from '@/shared'
 import { MultiSelect } from '@/shared/enum'
 import { useAccessStore, useArchiveStore, useMapStateStore, useShortcutStore } from '@/stores'
-
-const INCREASE_COLOR = '#00FFFD'
-const DECREASE_COLOR = '#FFFF00'
 
 export const useMultiSelect = () => {
   const finalizeHook = createEventHook<void>()
@@ -31,19 +27,10 @@ export const useMultiSelect = () => {
   const width = inject(mapContainerWidthKey, ref(0))
 
   // ==================== 多选点位 ====================
-  const { isFocus, removeFocus } = mapStateStore.interaction
-
-  const removeMultiSelecte = () => removeFocus(GSMarkerLayer.layerName)
-
-  const markerList = computed(() =>
-    mapStateStore.currentLayerMarkers.filter(marker => isFocus(GSMarkerLayer.layerName, marker.id)),
-  )
-
-  const currentSelectedIds = computed(
-    () =>
-      mapStateStore.interaction.focusElements.get(GSMarkerLayer.layerName) as
-        | Set<number>
-        | undefined,
+  const markerList = computed(() => mapStateStore.batchEditMarkers)
+  const currentSelectedIds = computed(() => mapStateStore.batchEditMarkerIds)
+  const otherTileCount = computed(
+    () => markerList.value.length - mapStateStore.batchEditMarkersOnTile.length,
   )
 
   const {
@@ -82,19 +69,16 @@ export const useMultiSelect = () => {
     }
   })
 
-  const color = ref('transparent')
-
   // ==================== 框选实现 ====================
   let task: symbol | undefined
   const finalizeMission = () => {
     if (!task) return
     task = undefined
-    removeMultiSelecte()
+    mapStateStore.setBatchEditMarkerIds(new Set())
     if (isMatched.value) clearSelect()
     mapStateStore.setViewPortLocked(false)
     mapStateStore.interaction.setIsPopoverOnHover(false)
     mapStateStore.setCursor()
-    mapStateStore.setTempMarkers('markerMultiSelect', [])
     rect.value = {}
     finalizeHook.trigger()
   }
@@ -173,7 +157,10 @@ export const useMultiSelect = () => {
 
           const [startX, startY] = startInfo.coordinate!
 
-          const currentMarkerList = [...mapStateStore.currentLayerMarkers]
+          const isRemoveMode = startEvent.rightButton === true
+          const currentMarkerList = isRemoveMode
+            ? mapStateStore.batchEditMarkersOnTile
+            : mapStateStore.currentLayerMarkers
 
           /** 构造查询树 */
           const tree = new KDBush(currentMarkerList.length)
@@ -189,12 +176,7 @@ export const useMultiSelect = () => {
           tree.finish()
 
           /** 缓存的旧数据，用于选择逻辑处理 */
-          const oldIds = new Set(currentSelectedIds.value ?? [])
-
-          /** 右键按下时为取消选择模式 */
-          const isRemoveMode = startEvent.rightButton === true
-
-          color.value = isRemoveMode ? DECREASE_COLOR : INCREASE_COLOR
+          const oldIds = currentSelectedIds.value
 
           return MapSubject.drag.pipe(
             filter(({ info }) => info.coordinate !== undefined),
@@ -215,7 +197,7 @@ export const useMultiSelect = () => {
               /** 实际操作的数据 */
               const ids = oldIds[isRemoveMode ? 'difference' : 'union'](new Set(range))
 
-              mapStateStore.interaction.setFocus(GSMarkerLayer.layerName, ids)
+              mapStateStore.setBatchEditMarkerIds(ids)
             }),
 
             takeUntil(
@@ -228,7 +210,6 @@ export const useMultiSelect = () => {
               if (!task) return
               mapStateStore.setCursor()
               mapStateStore.setViewPortLocked(false)
-              mapStateStore.setTempMarkers('markerMultiSelect', markerList.value)
               rect.value = {}
             }),
           )
@@ -246,6 +227,7 @@ export const useMultiSelect = () => {
     shape,
     currentSelectedIds,
     markerList,
+    otherTileCount,
     isMatched,
 
     finalizeMission,

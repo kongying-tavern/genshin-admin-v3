@@ -75,7 +75,6 @@ declare namespace GSMapState {
   interface TempMarkerTypeMap {
     focus: MarkerWithRenderConfig[]
     markerLink: MarkerVo[]
-    markerMultiSelect: MarkerWithRenderConfig[]
     markerDragging: MarkerWithRenderConfig[]
   }
 

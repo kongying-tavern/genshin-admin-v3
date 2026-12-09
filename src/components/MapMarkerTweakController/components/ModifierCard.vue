@@ -20,6 +20,8 @@ const selectedIndex = defineModel<number>('selectedIndex', {
   required: true,
 })
 
+const validationError = computed(() => props.modifier.validate(modelValue.value))
+
 const activeModifier = () => {
   if (props.index === selectedIndex.value) return
   selectedIndex.value = props.index
@@ -57,6 +59,9 @@ const activeModifier = () => {
       </div>
       <div class="card-content">
         <component :is="modifier.card" v-model="modelValue" :options="modifier.options" />
+        <div v-if="validationError" role="alert" class="mt-1 text-xs text-[var(--el-color-danger)]">
+          {{ validationError }}
+        </div>
       </div>
     </div>
 

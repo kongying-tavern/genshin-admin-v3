@@ -16,11 +16,8 @@ export class EnumModifier<T = unknown> extends Modifier<EnumModifierProps<T>> {
     super(options, {
       update: {
         label: '更新',
-        modify: (data, { value = '' }) => {
-          const { field, customModify } = this.options
-          if (customModify !== undefined) return data
-          return { ...data, [field]: value }
-        },
+        validate: ({ value }) => (options.optionMap.has(value as T) ? undefined : '请选择显示状态'),
+        modify: (data, { value }) => ({ ...data, [options.field]: value }),
         cardComp: () => import('../CardImpls/EnumUpdate.vue'),
       },
     })
