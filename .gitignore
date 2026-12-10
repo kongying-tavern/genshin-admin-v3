@@ -74,5 +74,6 @@ auto-imports.d.ts
 .workbuddy/memory/
 
 # 临时文件
+/.backend/
 temp
 reference/
