@@ -83,8 +83,8 @@ export default defineConfig({
           name: 'unit',
           ...sharedTestOptions,
           include: ['tests/**/*.{test,spec}.{ts,tsx,js,jsx,vue}'],
-          // 接口测试由下方两个 project 负责
-          exclude: ['**/node_modules/**', '**/dist/**', 'tests/api/**'],
+          // 接口和浏览器端到端测试使用各自的测试入口
+          exclude: ['**/node_modules/**', '**/dist/**', 'tests/api/**', 'tests/e2e/**'],
         },
       },
 

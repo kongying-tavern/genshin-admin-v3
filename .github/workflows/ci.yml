@@ -42,3 +42,9 @@ jobs:
       # 集成测试（tests/api/integration）会直连 dev 后端并写入数据，留给本地/后续流水线
       - name: Run unit and api-contract tests
         run: pnpm run test:run --project unit --project api-contract
+
+      - name: Install Chromium for browser tests
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run browser end-to-end tests
+        run: pnpm run test:e2e

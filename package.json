@@ -21,6 +21,7 @@
     "format:check": "oxfmt --check",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:e2e": "playwright test",
     "test:api": "vitest run --project api-contract --project api-integration",
     "test:parity": "node tests/api/parity/run-parity.mjs",
     "test:parity:java": "vitest run --config vitest.parity.config.ts --mode parity-java",
@@ -68,6 +69,7 @@
   },
   "devDependencies": {
     "@alova/wormhole": "1.5.0",
+    "@playwright/test": "1.65.2",
     "@tsconfig/node18": "18.2.4",
     "@types/json-schema": "7.0.15",
     "@types/lodash": "4.14.200",
