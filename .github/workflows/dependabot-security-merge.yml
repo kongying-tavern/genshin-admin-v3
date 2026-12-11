@@ -1,0 +1,113 @@
+name: Merge Dependabot security updates
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  merge:
+    # 写权限留在默认分支上的独立工作流中，不检出或执行 PR 中的代码。
+    if: >-
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       github.event.workflow_run.event == 'pull_request_review') &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    env:
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Verify the Vitest job ran successfully
+        id: ci
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          TEST_JOB: ${{ github.event.workflow_run.event == 'pull_request_review' && 'Vitest after approval' || 'Vitest' }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" |
+            jq -r --arg job "$TEST_JOB" '.jobs[] | select(.name == $job and .conclusion == "success") | .id')
+          if [[ -n "$passed" ]]; then
+            echo 'passed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create merge app token
+        if: steps.ci.outputs.passed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DEPENDABOT_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+          permission-vulnerability-alerts: read
+          permission-workflows: write
+
+      - name: Merge the approved security update
+        if: steps.ci.outputs.passed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          pr_number=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base=dev -f head="$GITHUB_REPOSITORY_OWNER:$HEAD_BRANCH" |
+            jq -r --arg sha "$HEAD_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .[] | select(.user.login == "dependabot[bot]" and .draft == false and
+                .head.sha == $sha and .head.repo.full_name == $repo) | .number
+            ')
+          if [[ -z "$pr_number" ]]; then
+            echo '找不到与本次 CI 提交匹配的 Dependabot PR。'
+            exit 0
+          fi
+
+          review=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" \
+            --json reviewDecision --jq .reviewDecision)
+          if [[ "$review" != APPROVED ]]; then
+            echo '等待 PR 通过审批。'
+            exit 0
+          fi
+
+          # 通过告警的关联 PR 编号识别安全更新，兼容单个及分组更新。
+          linked_prs=$(gh api graphql --paginate \
+            -f owner="$GITHUB_REPOSITORY_OWNER" -f repo="${GITHUB_REPOSITORY#*/}" \
+            -F query=@- \
+            --jq '.data.repository.vulnerabilityAlerts.nodes[].dependabotUpdate.pullRequest.number // empty' <<'GRAPHQL'
+            query($owner: String!, $repo: String!, $endCursor: String) {
+              repository(owner: $owner, name: $repo) {
+                vulnerabilityAlerts(first: 100, states: [OPEN], after: $endCursor) {
+                  nodes { dependabotUpdate { pullRequest { number } } }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+          GRAPHQL
+          )
+          if ! grep -Fxq -- "$pr_number" <<< "$linked_prs"; then
+            echo 'PR 没有关联的开放 Dependabot 告警。'
+            exit 0
+          fi
+
+          commits=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$pr_number/commits?per_page=100")
+          if ! jq -e --arg sha "$HEAD_SHA" '
+            add | (.[-1].sha == $sha) and
+              all(.[]; .author.login == "dependabot[bot]" and .commit.verification.verified)
+          ' <<< "$commits" > /dev/null; then
+            echo 'PR 提交已变化或包含未经验证的提交。'
+            exit 0
+          fi
+
+          # GitHub 会再次校验提交 SHA 和 dev 分支保护后才执行合并。
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$pr_number/merge" \
+            -f sha="$HEAD_SHA" -f merge_method=squash |
+            jq -er 'if .merged then .message else error(.message) end'

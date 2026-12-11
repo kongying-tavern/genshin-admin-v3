@@ -7,14 +7,27 @@ on:
   pull_request:
     branches:
       - dev
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'pull_request_review' && format('-review-{0}', github.event.review.id) || '' }}
   cancel-in-progress: true
 
 jobs:
   test:
-    name: Vitest
+    name: ${{ github.event_name == 'pull_request_review' && 'Vitest after approval' || 'Vitest' }}
+    # 审批晚于 CI 时，重新验证 Dependabot PR 当前的合并结果。
+    if: >-
+      github.event_name != 'pull_request_review' ||
+      (github.event.review.state == 'approved' &&
+       github.event.pull_request.base.ref == 'dev' &&
+       github.event.pull_request.user.login == 'dependabot[bot]' &&
+       github.event.pull_request.head.repo.id == github.event.repository.id &&
+       !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

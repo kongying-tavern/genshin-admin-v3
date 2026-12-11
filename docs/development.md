@@ -15,3 +15,11 @@
 - 提交前检查类型、单元测试、lint 和构建。CI 运行 `unit`、`api-contract` 和浏览器端到端测试。`api-integration` 会向开发后端写入并清理真实数据，运行前需确认环境与清理逻辑。[CI 配置](../.github/workflows/ci.yml)
 - 本地首次运行浏览器端到端测试时，执行 `pnpm exec playwright install chromium`，再执行 `pnpm test:e2e`。图标管理用例在 Chromium 中运行实际页面和图集渲染线程，测试接口保存上传的 PNG 字节并在刷新后提供回读。运行不需要开发后端或账号。[浏览器用例](../tests/e2e/iconManager.spec.ts)
 - oxfmt 只检查和格式化本次改动文件。仓库有历史格式差异和 lint 警告，lint 以零错误为准。改动 Markdown 时核对相对链接和移动文件的旧引用。[格式化配置](../.oxfmtrc.json)
+
+## Dependabot 安全更新
+
+Dependabot 发往 `dev` 的 PR 关联开放的安全告警、通过 `Vitest` 并获得审批后，GitHub Actions 会压缩合并。审批到达时会触发一次 CI，以覆盖先完成 CI、后获得审批的情况。合并前会核对 CI 通过的提交 SHA，并确认 PR 的所有提交均来自 Dependabot 且签名有效。[合并工作流](../.github/workflows/dependabot-security-merge.yml)
+
+部署时，将专用 GitHub App 安装到本仓库。需要以下仓库权限：`Contents` 读写、`Pull requests` 只读、`Dependabot alerts` 只读、`Workflows` 读写。工作流权限用于合并修复 GitHub Actions 依赖的 PR。将 App 的 Client ID 保存为仓库变量 `DEPENDABOT_MERGE_APP_CLIENT_ID`，将私钥保存为 Actions 仓库机密 `DEPENDABOT_MERGE_APP_PRIVATE_KEY`。[创建 GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+
+在 `dev` 的分支保护规则中，把 App 加入允许推送的名单，并保留现有审批要求。允许压缩合并后，工作流可通过 GitHub API 合并。已通过审批的旧 PR 可以重新运行对应的 CI 来触发检查。[分支保护配置](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
