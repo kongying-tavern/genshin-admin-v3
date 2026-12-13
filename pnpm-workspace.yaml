@@ -1,4 +1,11 @@
 allowBuilds:
   '@vaadin/vaadin-usage-statistics': true
+  core-js: true
+  es5-ext: true
   esbuild: true
+  protobufjs: true
+  unrs-resolver: true
   vue-demi: true
+
+overrides:
+  wgsl_reflect: 1.2.3
