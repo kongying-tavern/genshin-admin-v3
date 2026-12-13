@@ -1,5 +1,5 @@
 import type { LayersList } from 'deck.gl'
-import type { GSMarkerInfo } from '@/packages/map'
+import type { GSMarkerInfo, GSOverlayerProps } from '@/packages/map'
 import { LineLayer } from 'deck.gl'
 import { GSOverlayer, GSTileLayer } from '@/packages/map'
 import { TempLayerIndex } from '@/shared'
@@ -11,7 +11,9 @@ import { useMarkerLayer } from './useMarkerLayer'
 import { useTagLayer } from './useTagLayer'
 
 /** 每个 Deck 实例独立持有图层，底图和当前楼层使用同一份地图配置。 */
-export const useTerrainLayers = () => {
+export const useTerrainLayers = (
+  hover?: () => Pick<GSOverlayerProps, 'pickable' | 'hoveredItemId'>,
+) => {
   const tileStore = useTileStore()
   const tileSession = useTileSessionStore()
   const overlayStore = useOverlayStore()
@@ -41,6 +43,7 @@ export const useTerrainLayers = () => {
     const xmax = w + ox
     const ymax = h + oy
     return new GSOverlayer({
+      ...hover?.(),
       bounds: [xmin, ymin, xmax, ymax],
       showOverlayMask: overlayStore.showMask,
       chunkMap: overlayStore.chunkMap,
@@ -53,8 +56,11 @@ export const useTerrainLayers = () => {
   return computed<LayersList>(() => [tileLayer.value, overlayer.value])
 }
 
-export const useMapLayers = (hideAreaTags = () => false) => {
-  const terrainLayers = useTerrainLayers()
+export const useMapLayers = (
+  hideAreaTags = () => false,
+  hover?: Parameters<typeof useTerrainLayers>[0],
+) => {
+  const terrainLayers = useTerrainLayers(hover)
   const mapStateStore = useMapStateStore()
   const { data: markerDraggingMission } = mapStateStore.subscribeMission(
     'markerDragging',

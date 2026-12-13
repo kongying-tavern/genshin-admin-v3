@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { GenshinMap, GenshinMapViewState } from '@/packages/map'
+import type { GenshinMap, GenshinMapProps, GenshinMapViewState } from '@/packages/map'
 import { useSubscription } from '@vueuse/rxjs'
 import { TRANSITION_EVENTS } from 'deck.gl'
 import { filter } from 'rxjs'
@@ -27,6 +27,8 @@ import {
   windowWorkspaceKey,
 } from '@/components/AppWindow/hooks/windowWorkspace'
 import MapDataCheckStatus from '@/components/MapDataCheckStatus.vue'
+import OverlayHoverGuide from '@/components/MapOverlayController/OverlayHoverGuide.vue'
+import { provideOverlayHover } from '@/components/MapOverlayController/overlayHover'
 import MapPointerCrosshair from '@/components/MapPointerCrosshair/MapPointerCrosshair.vue'
 import { useMapLayers, useMapRenderGate, useTheme } from '@/hooks'
 import { EaseoutInterpolator, GenshinMapDeck, GSZoomController } from '@/packages/map'
@@ -46,12 +48,14 @@ import {
   useItemStore,
   useMarkerStore,
   useMapStateStore,
+  useOverlayStore,
   usePreferenceStore,
   useShortcutStore,
   useTileStore,
   useUserStore,
 } from '@/stores'
 import { useMapEntitySync } from '@/stores/mapEntitySync'
+import { useOverlayResourcesStore } from '@/stores/overlayResources'
 
 // ================ 全局状态 ================
 const tileStore = useTileStore()
@@ -150,6 +154,7 @@ const focusMap = (event: FocusEvent) => {
 }
 
 const pressMap = () => {
+  overlayHover.clear()
   if (!isModal.value) windows.deactivate()
 }
 
@@ -242,7 +247,40 @@ useSubscription(
 )
 
 // ================ 图层管理 ================
-const { layers } = useMapLayers(() => Boolean(areaTagEditorOrigin.value))
+const overlays = useOverlayStore()
+const overlayResources = useOverlayResourcesStore()
+const overlayEnabled = computed(
+  () =>
+    mapRenderable.value
+    && !isModal.value
+    && !isPlacingMarker.value
+    && !areaTagEditorOrigin.value
+    && !mapStateStore.mission
+    && !mapStateStore.isViewPortLocked
+    && !workspace.pointerActive.value,
+)
+const overlayHover = provideOverlayHover(overlayEnabled, () =>
+  overlays.visibleChunks.default.flatMap(id => {
+    const chunk = overlays.chunkMap.get(id)
+    return chunk && overlayResources.images.has(chunk.url) ? [chunk] : []
+  }),
+)
+const { layers } = useMapLayers(
+  () => Boolean(areaTagEditorOrigin.value),
+  () => ({
+    pickable: overlayEnabled.value,
+    hoveredItemId: overlayHover.itemId.value,
+  }),
+)
+
+const onMapHover: NonNullable<GenshinMapProps['onHover']> = (info, event) => {
+  if (isPlacingMarker.value || areaTagEditorOrigin.value) return
+  MapSubject.hover.next({ info: overlayHover.fromMap(info), event })
+}
+watch(
+  [genshinDeck, () => viewState.value.zoom, () => viewState.value.target, width, height],
+  overlayHover.clearMap,
+)
 
 // ================ 依赖注入 ================
 provide(mapContainerKey, containerRef)
@@ -274,6 +312,8 @@ onMounted(() => {
         tabindex="0"
         aria-label="地图"
         @pointerdown="pressMap"
+        @pointerleave="overlayHover.clearMap"
+        @webglcontextlost="overlayHover.clear"
         @focus="focusMap"
         @blur="event => MapSubject.blur.next(event)"
         @load="instance => (genshinDeck = instance)"
@@ -282,10 +322,7 @@ onMounted(() => {
             (event.rightButton || (!isPlacingMarker && !areaTagEditorOrigin))
             && MapSubject.click.next({ info, event })
         "
-        @hover="
-          (info, event) =>
-            !isPlacingMarker && !areaTagEditorOrigin && MapSubject.hover.next({ info, event })
-        "
+        @hover="onMapHover"
         @drag="(info, event) => MapSubject.drag.next({ info, event })"
         @drag-end="(info, event) => MapSubject.dragEnd.next({ info, event })"
         @drag-start="(info, event) => MapSubject.dragStart.next({ info, event })"
@@ -352,6 +389,7 @@ onMounted(() => {
         :percentage="entitySync.reconciliationProgress.percentage"
       />
       <AppWindowProvider />
+      <OverlayHoverGuide v-if="genshinDeck && overlayEnabled" :deck="genshinDeck" />
     </div>
     <AppNoticeProvider />
     <AppDialogProvider />

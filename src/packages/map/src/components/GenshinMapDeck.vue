@@ -2,6 +2,7 @@
 import type { Layer, LayersList } from 'deck.gl'
 import type { GenshinMap } from '../core'
 import type { GenshinMapProps, GenshinMapViewState } from '../types'
+import { GSOverlayer } from '../core/gsOverlayer'
 import { useGenshinMap } from '../hooks'
 
 const props = defineProps<{
@@ -65,6 +66,7 @@ const restoreCanvas = async () => {
   }
 }
 
+let hoveringOverlay = false
 const { instanceRef } = useGenshinMap(canvasRef, {
   get initialViewState() {
     return viewState.value
@@ -79,7 +81,7 @@ const { instanceRef } = useGenshinMap(canvasRef, {
   },
   getCursor: ({ isDragging, isHovering }) => {
     if (props.cursor?.trim().length) return props.cursor
-    if (isHovering) return 'pointer'
+    if (isHovering && !hoveringOverlay) return 'pointer'
     if (isDragging) return 'grabbing'
     return 'inherit'
   },
@@ -103,6 +105,7 @@ const { instanceRef } = useGenshinMap(canvasRef, {
     emits('dragStart', info, event)
   },
   onHover: (info, event) => {
+    hoveringOverlay = info.layer instanceof GSOverlayer
     emits('hover', info, event)
   },
   onClick: (info, event) => {

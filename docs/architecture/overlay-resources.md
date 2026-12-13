@@ -10,6 +10,12 @@
 
 每次下载都从配置中的 HTTP(S) 地址开始，使用匿名 CORS 请求和 `cache: 'no-store'`。浏览器跟随跳转，管理器不保存或重用响应里的临时签名 URL。收到 200 后继续读取完整正文，转为 Blob 并用 `HTMLImageElement.decode()` 验证。校验成功后才允许写入本地缓存。刷新期间旧图片继续显示，新图就绪后再替换。[下载与解码](../../src/stores/overlayResources/source.ts) · [SW 直通](./service-worker.md)
 
+## 悬停与定位
+
+仅主地图已显示的普通叠层参与 `picking:hover`。片元着色器在写入拾取色前丢弃透明像素，下方楼层仍可命中。高亮在原绘制顺序中混合同一楼层所有分片的 RGB，保留透明度和上层遮挡。点位与关联连线优先响应，叠层不参与点击、拖动和主动拾取查询。选址小地图、底图型叠层及遮罩不启用此功能。[拾取与高亮](../../src/packages/map/src/core/gsOverlayer.ts) · [浏览器回归](../../tests/e2e/overlayPicking.spec.ts)
+
+悬停地图内容时显示分组、楼层名称，并连到控制器中的对应行。控制器收起时连到入口，跨地区时显示临时提示，保留当前地区选择。反向悬停控制器中已显示的楼层也能定位地图区域。方向标记按已加载分片的矩形范围判断越界，点击后尽量避开控制器并居中整个楼层，必要时缩小。离开楼层后为前往按钮保留原目标 1.6 秒，期间高亮和文字继续跟随当前命中。[悬停状态](../../src/components/MapOverlayController/overlayHover.ts) · [连线和导航](../../src/components/MapOverlayController/OverlayHoverGuide.vue) · [视口计算](../../src/components/MapOverlayController/overlayGeometry.ts)
+
 ## 队列与控制
 
 - 默认只自动请求可见项。「预加载全部」将尚未缓存的其余图片加入队列，关闭设置页后继续运行。总并发上限为 5，后台最多同时处理 2 项，可见项优先于单项手动加载和批量预加载。

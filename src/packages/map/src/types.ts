@@ -86,7 +86,10 @@ export interface GSOverlayerProps {
   images: ReadonlyMap<string, HTMLImageElement>
   normalChunks: string[]
   tileLikeChunks: string[]
+  /** 仅允许悬停拾取普通叠层，保留地图原有的点击和拖拽行为。 */
   pickable?: boolean
+  /** 同一叠层项的所有分片一起高亮。 */
+  hoveredItemId?: string
 }
 
 export interface GSMarkerLayerProps {

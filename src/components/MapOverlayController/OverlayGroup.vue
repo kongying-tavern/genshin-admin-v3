@@ -2,6 +2,7 @@
 import type { OverlayChunk, OverlayChunkGroup } from '@/packages/map'
 import { ElRadio } from 'element-plus'
 import { useOverlayStore } from '@/stores'
+import { overlayHoverKey } from './overlayHover'
 
 const props = defineProps<{
   group: OverlayControllerChunkGroup
@@ -12,6 +13,7 @@ interface OverlayControllerChunkGroup extends OverlayChunkGroup {
 }
 
 const overlayStore = useOverlayStore()
+const hoveredItem = inject(overlayHoverKey)?.itemId
 
 const items = computed(() => {
   const { chunks, name: groupName } = props.group
@@ -118,8 +120,10 @@ const itemOrderMap = computed(() => {
           v-model="tileModelValue"
           :title="item.name"
           :value="item.id"
+          :data-overlay-item="group.role === 'default' ? item.id : undefined"
           :class="{
             'is-actived': overlayStore.activedItemIds.has(item.id),
+            'is-hovered': hoveredItem === item.id,
           }"
           class="overlay-item px-2"
           style="
@@ -140,8 +144,10 @@ const itemOrderMap = computed(() => {
           v-for="[item] in items"
           :key="item.id"
           class="overlay-item gap-2 h-8 py-0.5 pl-1 pr-2"
+          :data-overlay-item="group.role === 'default' ? item.id : undefined"
           :class="{
             'is-actived': overlayStore.activedItemIds.has(item.id),
+            'is-hovered': hoveredItem === item.id,
           }"
           :title="item.name"
           @click="toggleOverlayItem(item.id, !overlayStore.activedItemIds.has(item.id))"
@@ -198,6 +204,12 @@ const itemOrderMap = computed(() => {
 
   &.is-actived {
     border-color: #d6ad85;
+  }
+
+  &.is-hovered {
+    background: #ffe9b4;
+    border-color: #b17a31;
+    box-shadow: inset 0 0 0 1px #fff5d8;
   }
 
   /* 单选图层用 ElRadio 渲染，label 类是 .el-radio__label
