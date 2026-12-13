@@ -20,6 +20,11 @@
     ".env.*.local": "dotenv"
   },
 
+  // 编辑器内置 TypeScript 为 5.9，其 DOM 类型里 FileSystemDirectoryHandle.values()
+  // 只返回 FileSystemHandle，无法按 kind 收窄到目录句柄；改用工作区 TypeScript。
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+
   "css.validate": false,
   "scss.validate": false,
   "files.insertFinalNewline": true,
