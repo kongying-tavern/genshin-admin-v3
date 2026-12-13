@@ -14,6 +14,7 @@
 - [地图实体同步](./architecture/map-entity-sync.md) · 按账号和可见范围保存点位、物品与关联的本地基线。
 - [网络通信诊断](./architecture/network-communication-diagnostics.md) · 从页面、Worker 和服务端的收发记录定位中断步骤。
 - [底图瓦片与 OPFS 缓存](./architecture/tile-cache-opfs.md) · 公共与 Beta 瓦片的身份、版本和清理边界。
+- [叠层资源](./architecture/overlay-resources.md) · 主图和选址小地图共用的图片下载、解码、预加载、重试与本地缓存。
 - [Service Worker 静态资源缓存](./architecture/service-worker.md) · 字体、图标及叠层的请求筛选、存储与清理。
 
 ## 待实施或评审的方案

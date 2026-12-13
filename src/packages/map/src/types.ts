@@ -82,6 +82,8 @@ export interface GSOverlayerProps {
   bounds: [xmin: number, ymin: number, xmax: number, ymax: number]
   showOverlayMask?: boolean
   chunkMap: Map<string, OverlayChunk>
+  /** 主应用已经完成解码的可见图片，键为配置中的原始地址。 */
+  images: ReadonlyMap<string, HTMLImageElement>
   normalChunks: string[]
   tileLikeChunks: string[]
   pickable?: boolean

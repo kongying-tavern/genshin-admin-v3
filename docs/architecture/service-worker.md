@@ -1,10 +1,12 @@
 # Service Worker 静态资源缓存
 
-主 Service Worker 用 Cache Storage 复用字体、图标和地下附加图层。底图瓦片由地图包管理，因为同一瓦片 URL 可能随账号返回不同水印。SW 在匹配静态资源和记录日志之前放行图源与开发代理的瓦片请求，并向发起探测的页面确认直通。[SW 入口](../../src/worker/service/service.worker.ts) · [瓦片会话与 OPFS](./tile-cache-opfs.md)
+主 Service Worker 用 Cache Storage 复用字体、图标和普通图片请求。主应用管理的[叠层资源](./overlay-resources.md)通过匿名脚本请求直通，使用独立的 IndexedDB 缓存。底图瓦片由地图包管理，因为同一瓦片 URL 可能随账号返回不同水印。SW 在匹配静态资源和记录日志之前放行图源与开发代理的瓦片请求，并向发起探测的页面确认直通。[SW 入口](../../src/worker/service/service.worker.ts) · [瓦片会话与 OPFS](./tile-cache-opfs.md)
 
 ## 请求边界与诊断
 
 SW 只接管符合资源规则的 HTTP(S) GET。字体由请求的 `destination` 识别。图像请求和通过脚本获取的图片按路径或主机分类，`/d/underground/` 归入附加图层，`oss.` 主机或 `/icons/` 路径归入图标。API、导航、回环地址、带认证头或 Range 的请求、携带跨域凭据的请求，以及 `Request.cache` 为 `no-store` 或 `only-if-cached` 的请求，均交给浏览器处理。[请求与响应策略](../../src/worker/service/utils/static-resource-policy.ts)
+
+对于附加图层，`destination` 为空且 `credentials` 为 `omit` 的脚本请求也直接放行，兼容开发者工具改写缓存模式的情况。普通图片元素及默认凭据模式的旧页面仍可使用原来的 SW 缓存。旧库可在「基本信息 → 本地存储」中清理。
 
 资源诊断只投递给 `event.clientId` 指向的窗口，内容限于资源类别、操作、HTTP 状态或归一化错误名。URL、查询串和原始异常消息可能含凭据，因此不会进入页面日志。安装与激活摘要写到 SW 自己的控制台。[日志投递](../../src/worker/service/utils/service-worker-logger.ts)
 

@@ -15,6 +15,7 @@ import {
   ModuleManager,
   ModuleMapSetting,
   ModuleNetwork,
+  ModuleOverlayResources,
 } from './modules'
 
 const emits = defineEmits<{
@@ -30,6 +31,7 @@ const settingOptions: { key: SettingSectionKey; name: string; is: Component; ico
     { key: 'appearance', name: '外观', is: ModuleAppearance, icon: El.Brush },
     { key: 'app', name: '快捷键', is: ModuleApp, icon: El.Box },
     { key: 'mapsetting', name: '地图', is: ModuleMapSetting, icon: El.MapLocation },
+    { key: 'overlayResources', name: '叠层资源', is: ModuleOverlayResources, icon: El.Picture },
     { key: 'manager', name: '管理组件', is: ModuleManager, icon: El.Files },
     { key: 'database', name: '数据库', is: ModuleDatabase, icon: El.Coin },
     { key: 'network', name: '网络', is: ModuleNetwork, icon: El.MostlyCloudy },
@@ -102,13 +104,13 @@ const beforeChange = async () => {
     <div class="relative flex-1 flex overflow-hidden" @click="show && (show = false)">
       <div class="overflow-visible transition-[width] max-[800px]:w-0 w-[150px]" @click.stop="">
         <div
-          class="w-[150px] h-full flex flex-col px-2 absolute left-0 bg-[var(--el-bg-color)] translate-x-0 transition-[background-color,transform] z-10"
+          class="w-[150px] h-full flex flex-col overflow-y-auto px-2 absolute left-0 bg-[var(--el-bg-color)] translate-x-0 transition-[background-color,transform] z-10"
           :class="[show ? '' : 'max-[800px]:-translate-x-full']"
         >
           <div
             v-for="setting in settingOptions"
             :key="setting.key"
-            class="py-0.5 text-sm overflow-hidden group cursor-pointer"
+            class="py-0.5 text-sm shrink-0 overflow-hidden group cursor-pointer"
             @click="(activedKey = setting.key) && (show = false)"
           >
             <div

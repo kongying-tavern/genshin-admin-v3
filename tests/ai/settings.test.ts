@@ -10,15 +10,16 @@ import {
 const preferences = reactive({ settingActivedKey: '' })
 vi.mock('@/stores', () => ({ usePreferenceStore: () => preferences }))
 
-it('设置句柄可打开外观页签或将已打开的设置切换到外观页签', () => {
+it.each(['appearance', 'overlayResources'])('设置句柄可打开或切换到 %s 页签', section => {
   try {
-    const opened = openSettingsDialog({ section: 'appearance' })
+    const opened = openSettingsDialog({ section })
     expect(opened.opened).toBe(true)
-    expect(getSettingsDialogState()).toMatchObject({ open: true, section: 'appearance' })
+    expect(getSettingsDialogState()).toMatchObject({ open: true, section })
 
     openSettingsDialog({ section: 'database' })
-    expect(openSettingsDialog({ section: 'appearance' }).id).toBe(opened.id)
-    expect(getSettingsDialogState().section).toBe('appearance')
+    expect(getSettingsDialogState().section).toBe('database')
+    expect(openSettingsDialog({ section }).id).toBe(opened.id)
+    expect(getSettingsDialogState().section).toBe(section)
   } finally {
     closeSettingsDialog()
     context.afterClosed()

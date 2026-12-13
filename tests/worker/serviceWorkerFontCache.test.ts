@@ -153,6 +153,8 @@ const clear = (name: string) => {
 describe('Service Worker 直通和诊断', () => {
   it.each([
     () => new Request(`${assetBase}/tiles_twt40/10/-1_2.webp`),
+    () => new Request(`${assetBase}/d/underground/a.png`, { credentials: 'omit', cache: 'reload' }),
+    () => new Request(`${assetBase}/d/underground/a.png`, { credentials: 'omit' }),
     () => new Request(iconUrl, { method: 'POST' }),
     () => new Request(iconUrl, { headers: { Range: 'bytes=0-10' } }),
     () => new Request(iconUrl, { headers: { Authorization: 'Bearer placeholder' } }),

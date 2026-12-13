@@ -4,6 +4,7 @@ export const SETTING_SECTION_KEYS = [
   'appearance',
   'app',
   'mapsetting',
+  'overlayResources',
   'manager',
   'database',
   'network',

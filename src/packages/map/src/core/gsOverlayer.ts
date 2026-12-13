@@ -3,7 +3,7 @@ import type { GSOverlayerProps } from '../types'
 
 import { BitmapLayer, CompositeLayer, SolidPolygonLayer } from 'deck.gl'
 
-/** 拖拽指示线图层 */
+/** 叠层只消费主应用发布的图片，避免 Deck 按 URL 再次发起请求。 */
 export class GSOverlayer extends CompositeLayer<GSOverlayerProps> {
   static layerName = 'GenshinOverlayer'
 
@@ -15,24 +15,25 @@ export class GSOverlayer extends CompositeLayer<GSOverlayerProps> {
   }
 
   renderLayers = (): LayersList => {
-    const { bounds, showOverlayMask, chunkMap, normalChunks, tileLikeChunks } = this.props
+    const { bounds, showOverlayMask, chunkMap, normalChunks, tileLikeChunks, images } = this.props
 
     const [xmin, ymin, xmax, ymax] = bounds
+    const bitmap = (chunkId: string) => {
+      const chunk = chunkMap.get(chunkId)
+      if (!chunk) return null
+      const image = images.get(chunk.url)
+      if (!image) return null
+      const [[left, top], [right, bottom]] = chunk.bounds
+      return new BitmapLayer({
+        pickable: this.props.pickable,
+        id: chunk.id,
+        bounds: [left, bottom, right, top],
+        image,
+      })
+    }
 
     return [
-      tileLikeChunks.map(chunkId => {
-        const {
-          id,
-          url,
-          bounds: [[xmin, ymin], [xmax, ymax]],
-        } = chunkMap.get(chunkId)!
-        return new BitmapLayer({
-          pickable: this.props.pickable,
-          id,
-          bounds: [xmin, ymax, xmax, ymin],
-          image: url,
-        })
-      }),
+      tileLikeChunks.map(bitmap),
       new SolidPolygonLayer({
         id: 'genshin-overlay-mask',
         data: [
@@ -53,19 +54,7 @@ export class GSOverlayer extends CompositeLayer<GSOverlayerProps> {
           getFillColor: 100,
         },
       }),
-      normalChunks.map(chunkId => {
-        const {
-          id,
-          url,
-          bounds: [[xmin, ymin], [xmax, ymax]],
-        } = chunkMap.get(chunkId)!
-        return new BitmapLayer({
-          pickable: this.props.pickable,
-          id,
-          bounds: [xmin, ymax, xmax, ymin],
-          image: url,
-        })
-      }),
+      normalChunks.map(bitmap),
     ]
   }
 }

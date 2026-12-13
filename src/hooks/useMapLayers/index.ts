@@ -4,6 +4,7 @@ import { LineLayer } from 'deck.gl'
 import { GSOverlayer, GSTileLayer } from '@/packages/map'
 import { TempLayerIndex } from '@/shared'
 import { useMapStateStore, useOverlayStore, useTileStore } from '@/stores'
+import { useOverlayResourcesStore } from '@/stores/overlayResources'
 import { useTileSessionStore } from '@/stores/tileSession'
 import { useLinkLayer } from './useLinkLayer'
 import { useMarkerLayer } from './useMarkerLayer'
@@ -14,6 +15,7 @@ export const useTerrainLayers = () => {
   const tileStore = useTileStore()
   const tileSession = useTileSessionStore()
   const overlayStore = useOverlayStore()
+  const overlayResources = useOverlayResourcesStore()
 
   // ============================== 底图图层 ==============================
   const tileLayer = computed(() => {
@@ -42,6 +44,7 @@ export const useTerrainLayers = () => {
       bounds: [xmin, ymin, xmax, ymax],
       showOverlayMask: overlayStore.showMask,
       chunkMap: overlayStore.chunkMap,
+      images: overlayResources.images,
       normalChunks: overlayStore.visibleChunks.default,
       tileLikeChunks: overlayStore.visibleChunks.tile,
     })

@@ -61,8 +61,12 @@ export const classifyStaticRequest = (
   origin: string,
   apiBase?: URL,
 ): StaticResource | undefined => {
-  if (isPublicStaticGet(request, url, origin, apiBase))
-    return matchResource(url, request.destination)
+  if (!isPublicStaticGet(request, url, origin, apiBase)) return
+  const resource = matchResource(url, request.destination)
+  // DevTools 停用 HTTP 缓存时可能改写 Request.cache。匿名脚本加载的叠层仍由主应用管理。
+  if (resource === 'overlays' && request.destination === '' && request.credentials === 'omit')
+    return
+  return resource
 }
 
 /** v3 以 URL 字符串为键，缓存中的请求不带原始 destination。 */
