@@ -1,6 +1,8 @@
 # 叠层资源
 
-「设置 → 叠层资源」显示当前账号配置中的图片。可按楼层、文件名、地区和状态筛选，查看可见性、缓存大小、写入时间、失败原因与重试倒计时。顶部统计包含当前作用域中已退出配置的历史缓存。[设置面板](../../src/components/AppSettings/modules/ModuleOverlayResources.vue)
+「设置 → 叠层资源」优先显示当前可见的图片。可按楼层、文件名或地区搜索，再按状态筛选。下拉选项的数量随搜索结果变化，只统计当前配置中的图片。底部的本地缓存统计还包含当前作用域中已退出配置的历史缓存。[设置面板](../../src/components/AppSettings/modules/ModuleOverlayResources.vue)
+
+列表显示图层名称、地区、大小和加载状态。搜索命中文件名时，第二行显示文件名。加载异常时可查看失败原因与重试倒计时。点击行末的「…」查看完整文件名、地区、缓存时间和尝试次数，也可以暂停自动重试或清除单项缓存。[资源详情](../../src/components/AppSettings/components/OverlayResourceDetails.vue)
 
 ## 从分片到图片
 

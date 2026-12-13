@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { OverlayResource } from '@/stores/overlayResources'
 import {
+  Coin,
   Delete,
   Download,
   Refresh,
@@ -15,6 +16,8 @@ import { now } from '@/shared/now'
 import { useAreaStore } from '@/stores/area'
 import { useOverlayResourcesStore } from '@/stores/overlayResources'
 import { formatByteSize } from '@/utils/formatByteSize'
+import OverlayResourceDetails from '../components/OverlayResourceDetails.vue'
+import SettingBar from '../components/SettingBar.vue'
 
 const store = useOverlayResourcesStore()
 const areas = useAreaStore()
@@ -36,35 +39,37 @@ const filters = {
 }
 const filter = ref<keyof typeof filters>('all')
 const search = ref('')
+const query = computed(() => search.value.trim().toLowerCase())
+const resetFilters = () => {
+  search.value = ''
+  filter.value = 'all'
+}
 const canRetry = computed(() => store.resources.some(retryable))
 const canPreload = computed(() =>
   store.resources.some(
     item => !item.cached && item.status !== 'invalid' && item.status !== 'ready',
   ),
 )
-const stats = computed(() => {
-  const counts = { visible: 0, active: 0, queued: 0, problem: 0 }
-  for (const item of store.resources) {
-    if (item.visible) counts.visible++
-    if (active(item)) counts.active++
-    if (item.status === 'queued') counts.queued++
-    if (problem(item)) counts.problem++
-  }
-  return counts
-})
+const matchesSearch = (item: OverlayResource) =>
+  [item.name, item.filename, areaText(item), ...item.areas].some(text =>
+    text.toLowerCase().includes(query.value),
+  )
+
+const matching = computed(() =>
+  query.value ? store.resources.filter(matchesSearch) : store.resources,
+)
+const options = computed(() =>
+  Object.entries(filters).map(([value, { label, matches }]) => ({
+    value,
+    label,
+    count: matching.value.reduce((count, item) => count + Number(matches(item)), 0),
+  })),
+)
 const results = computed(() => {
-  const query = search.value.trim().toLowerCase()
   const visible: OverlayResource[] = []
   const rest: OverlayResource[] = []
-  for (const item of store.resources) {
+  for (const item of matching.value) {
     if (!filters[filter.value].matches(item)) continue
-    if (
-      query
-      && ![item.name, item.filename, areaText(item), ...item.areas].some(text =>
-        text.toLowerCase().includes(query),
-      )
-    )
-      continue
     if (item.visible) visible.push(item)
     else rest.push(item)
   }
@@ -97,12 +102,11 @@ const statusLabel = (item: OverlayResource) => {
   }
 }
 
-const savedTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
-const details = (item: OverlayResource) => {
-  if (item.error) return item.attempts ? `已尝试 ${item.attempts} 次 · ${item.error}` : item.error
+const matchesFilename = (item: OverlayResource) =>
+  query.value && item.filename.toLowerCase().includes(query.value)
+const subtitle = (item: OverlayResource) => {
   const size = item.size ? formatByteSize(item.size) : ''
-  const saved = item.cached && item.storedAt ? savedTime.format(item.storedAt) : ''
-  return [size, saved, areaText(item)].filter(Boolean).join(' · ')
+  return [areaText(item), size].filter(Boolean).join(' · ') || item.filename
 }
 
 const clear = async (item?: OverlayResource) => {
@@ -132,43 +136,17 @@ const clear = async (item?: OverlayResource) => {
 
 <template>
   <section class="resources h-full overflow-auto" aria-label="叠层资源">
-    <div class="flex flex-col gap-2 px-3 h-full">
-      <header class="flex items-center gap-x-3">
-        <h2 class="font-bold">叠层资源</h2>
-        <span class="flex-1 text-xs whitespace-nowrap">
-          本地缓存 {{ store.cachedCount }} 项 ·
-          {{ store.cachedBytes ? formatByteSize(store.cachedBytes) : '0 B' }}
-        </span>
-        <el-button
-          text
-          type="danger"
-          :icon="Delete"
-          :loading="store.clearing"
-          :disabled="!store.cachedCount"
-          @click="clear()"
-        >
-          清空缓存
-        </el-button>
-      </header>
-
-      <div class="overview">
-        <div class="totals flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span
-            v-for="(count, key) in stats"
-            :key="key"
-            :class="{ problem: key === 'problem' && count }"
-          >
-            {{ filters[key].label }} <b>{{ count }}</b>
-          </span>
-        </div>
+    <div class="flex flex-col h-full gap-3 px-3 pb-3">
+      <header>
+        <h2 class="text-base font-bold">叠层资源</h2>
         <div class="actions">
           <el-button
-            type="primary"
-            :icon="Download"
-            :disabled="store.clearing || !canPreload"
-            @click="store.preloadAll()"
+            v-if="canRetry"
+            :icon="Refresh"
+            :disabled="store.clearing"
+            @click="store.retryFailed()"
           >
-            预加载全部
+            重试异常
           </el-button>
           <el-button
             :icon="store.backgroundPaused ? VideoPlay : VideoPause"
@@ -178,14 +156,18 @@ const clear = async (item?: OverlayResource) => {
             {{ store.backgroundPaused ? '恢复后台' : '暂停后台' }}
           </el-button>
           <el-button
-            :icon="Refresh"
-            :disabled="store.clearing || !canRetry"
-            @click="store.retryFailed()"
+            type="primary"
+            :icon="Download"
+            :disabled="store.clearing || !canPreload"
+            @click="store.preloadAll()"
           >
-            重试异常
+            预加载全部
           </el-button>
         </div>
-        <p v-if="store.backgroundPaused">
+      </header>
+
+      <div v-if="store.backgroundPaused || !store.online || store.cacheError" class="notices">
+        <p v-if="store.backgroundPaused" role="status">
           后台预加载已暂停。当前可见和手动加载的叠层仍会继续加载。
         </p>
         <p v-if="!store.online" role="status" class="problem">当前离线，联网后继续下载。</p>
@@ -197,91 +179,141 @@ const clear = async (item?: OverlayResource) => {
       <div class="filters">
         <el-input
           v-model="search"
-          type="search"
           clearable
           :prefix-icon="Search"
-          placeholder="搜索图层、文件名或地区"
+          placeholder="图层、文件名或地区"
           aria-label="搜索叠层资源"
         />
-        <select v-model="filter" aria-label="资源筛选">
-          <option v-for="(option, id) in filters" :key="id" :value="id">{{ option.label }}</option>
-        </select>
-        <span>{{ results.length }} 项</span>
+        <el-select v-model="filter" aria-label="资源筛选">
+          <el-option
+            v-for="option in options"
+            :key="option.value"
+            :label="option.label"
+            :value="option.value"
+          >
+            <span>{{ option.label }}</span>
+            <span class="option-count">{{ option.count }}</span>
+          </el-option>
+        </el-select>
       </div>
 
-      <AppVirtualTable
-        v-if="results.length"
-        :key="filter + ':' + search"
-        class="list flex-1"
-        :data="results"
-        :item-height="80"
-        :cached-rows="3"
-      >
-        <template #default="{ item }">
-          <article :key="item.key" :aria-label="item.name">
-            <h3 class="flex items-center min-w-0 gap-1 font-medium">
-              <View
-                v-if="item.visible"
-                class="visible-icon shrink-0 w-4"
-                role="img"
-                aria-label="当前可见"
-              />
-              <span class="truncate" :title="item.name">{{ item.name || item.filename }}</span>
-            </h3>
-            <span
-              class="status"
-              :class="{ problem: problem(item), ready: item.status === 'ready' }"
-            >
-              {{ statusLabel(item) }}
-            </span>
-            <span class="file truncate" :title="item.filename">{{ item.filename }}</span>
-            <span class="meta truncate" :class="{ problem: item.error }" :title="details(item)">
-              {{ details(item) }}
-            </span>
-            <div v-if="item.status !== 'invalid'" class="actions">
-              <el-button
-                v-if="item.status === 'ready'"
-                link
-                type="primary"
-                :disabled="store.clearing"
-                @click="store.refresh(item.key)"
+      <div class="catalog flex flex-col flex-1">
+        <div class="columns legend">
+          <div>
+            图层 <span class="count">{{ results.length }} 项</span>
+          </div>
+          <span>状态</span>
+          <span>操作</span>
+        </div>
+        <AppVirtualTable
+          v-if="results.length"
+          :key="filter + ':' + search"
+          class="flex-1 min-h-0"
+          :data="results"
+          :item-height="64"
+          :cached-rows="3"
+        >
+          <template #default="{ item }">
+            <article :key="item.key" class="columns" :aria-label="item.name || item.filename">
+              <h3 class="flex items-center gap-1.5 min-w-0">
+                <span class="truncate">{{ item.name || item.filename }}</span>
+                <el-icon
+                  v-if="item.visible"
+                  class="shrink-0"
+                  color="var(--el-color-primary)"
+                  role="img"
+                  aria-label="当前可见"
+                >
+                  <View />
+                </el-icon>
+              </h3>
+              <div class="subtitle truncate">
+                <template v-if="matchesFilename(item)">{{ item.filename }}</template>
+                <span v-else-if="problem(item) && item.error" class="problem">{{
+                  item.error
+                }}</span>
+                <template v-else>{{ subtitle(item) }}</template>
+              </div>
+              <span
+                class="status"
+                :class="{
+                  problem: problem(item),
+                  ready: item.status === 'ready',
+                  active: active(item),
+                }"
               >
-                刷新
-              </el-button>
-              <el-button
-                v-else-if="!active(item) && item.status !== 'queued'"
-                link
-                type="primary"
-                :disabled="store.clearing"
-                @click="store.load(item.key)"
-              >
-                {{ item.status === 'paused' ? '恢复' : problem(item) ? '重试' : '预加载' }}
-              </el-button>
-              <el-button
-                v-if="active(item) || item.status === 'queued' || item.status === 'retrying'"
-                link
-                :disabled="store.clearing"
-                @click="store.pause(item.key)"
-              >
-                暂停
-              </el-button>
-              <el-button
-                v-if="item.cached"
-                :icon="Delete"
-                type="danger"
-                link
-                title="清除缓存"
-                aria-label="清除缓存"
-                :disabled="store.clearing"
-                @click="clear(item)"
-              />
-            </div>
-          </article>
-        </template>
-      </AppVirtualTable>
-      <p v-else role="status" class="py-8 text-center">
-        {{ store.resources.length ? '没有匹配的叠层资源' : '当前配置中没有叠层资源' }}
-      </p>
+                {{ statusLabel(item) }}
+              </span>
+              <div class="actions">
+                <el-button
+                  v-if="item.status === 'ready'"
+                  text
+                  type="primary"
+                  :disabled="store.clearing"
+                  @click="store.refresh(item.key)"
+                >
+                  刷新
+                </el-button>
+                <el-button
+                  v-else-if="active(item) || item.status === 'queued'"
+                  text
+                  :disabled="store.clearing"
+                  @click="store.pause(item.key)"
+                >
+                  暂停
+                </el-button>
+                <el-button
+                  v-else-if="item.status !== 'invalid'"
+                  text
+                  type="primary"
+                  :disabled="store.clearing"
+                  @click="store.load(item.key)"
+                >
+                  {{ item.status === 'paused' ? '恢复' : problem(item) ? '重试' : '预加载' }}
+                </el-button>
+                <OverlayResourceDetails
+                  :item="item"
+                  :area="areaText(item)"
+                  :disabled="store.clearing"
+                  @pause="store.pause(item.key)"
+                  @clear="clear(item)"
+                />
+              </div>
+            </article>
+          </template>
+        </AppVirtualTable>
+        <el-empty
+          v-else
+          role="status"
+          class="flex-1"
+          :image-size="64"
+          :description="store.resources.length ? '没有匹配的叠层资源' : '当前配置中没有叠层资源'"
+        >
+          <el-button v-if="store.resources.length" text type="primary" @click="resetFilters">
+            重置筛选
+          </el-button>
+        </el-empty>
+      </div>
+
+      <SettingBar class="shrink-0">
+        <footer>
+          <el-icon :size="16" aria-hidden="true"><Coin /></el-icon>
+          <span class="flex-1">
+            本地缓存 {{ store.cachedCount }} 项 ·
+            {{ store.cachedBytes ? formatByteSize(store.cachedBytes) : '0 B' }}
+          </span>
+          <el-button
+            text
+            type="danger"
+            :icon="Delete"
+            :loading="store.clearing"
+            :disabled="!store.cachedCount"
+            @click="clear()"
+          >
+            清空缓存
+          </el-button>
+        </footer>
+      </SettingBar>
     </div>
   </section>
 </template>
@@ -299,60 +331,87 @@ h3 {
   color: var(--el-text-color-primary);
 }
 
-h2 {
-  font-size: 16px;
+header,
+footer,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.overview {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  background: var(--el-fill-color-light);
-  border-radius: 6px;
+header {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
 
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
 
   :deep(.el-button) {
     margin: 0;
+    padding-inline: 12px;
   }
+}
+
+.notices {
+  font-size: 12px;
 }
 
 .filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) 144px;
+  gap: 10px;
+}
 
-  select {
-    height: 32px;
-    padding: 0 8px;
-    background: var(--el-bg-color);
-    color: var(--el-text-color-primary);
-    border: 1px solid var(--el-border-color);
-    border-radius: 4px;
+.option-count {
+  float: right;
+  margin-left: 12px;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog {
+  min-height: 180px;
+
+  :deep(.el-empty) {
+    --el-empty-padding: 8px 0;
+    --el-empty-description-margin-top: 8px;
+    --el-empty-bottom-margin-top: 8px;
   }
 }
 
-.list {
-  min-height: 160px;
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 100px;
+  align-items: center;
+  column-gap: 12px;
+  padding-inline: 12px;
+}
+
+.legend {
+  height: 32px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  font-size: 12px;
+
+  .count {
+    margin-left: 6px;
+    color: var(--el-text-color-secondary);
+  }
+
+  > :last-child {
+    text-align: center;
+  }
 }
 
 article {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  height: 100%;
   grid-template-areas:
     'name status actions'
-    'file status actions'
-    'meta meta actions';
-  gap: 2px 12px;
-  align-items: center;
-  height: 80px;
-  padding: 8px;
+    'subtitle status actions';
+  grid-template-rows: 1fr 1fr;
+  row-gap: 3px;
   border-bottom: 1px solid var(--el-border-color-lighter);
 
   &:hover,
@@ -360,86 +419,128 @@ article {
     background: var(--el-fill-color-lighter);
   }
 
+  h3 {
+    grid-area: name;
+    align-self: end;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .subtitle {
+    grid-area: subtitle;
+    align-self: start;
+    font-size: 12px;
+  }
+
   .actions {
     grid-area: actions;
-    justify-content: flex-end;
-    min-width: 80px;
+    gap: 2px;
+
+    :deep(.el-button) {
+      padding-inline: 8px;
+    }
   }
-}
-
-.file {
-  grid-area: file;
-}
-
-.meta {
-  grid-area: meta;
 }
 
 .status {
   grid-area: status;
-  text-align: end;
-}
-
-.file,
-.meta,
-.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: 12px;
-}
+  white-space: nowrap;
 
-.visible-icon {
-  color: var(--el-color-primary);
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--el-text-color-placeholder);
+  }
+
+  &.ready::before {
+    background: var(--el-color-success);
+  }
+
+  &.active::before {
+    background: var(--el-color-primary);
+  }
+
+  &.problem::before {
+    background: var(--el-color-danger);
+  }
 }
 
 .problem {
   color: light-dark(#a03b38, #ffad9e);
 }
 
-.ready {
-  color: light-dark(#16705f, #86cbb9);
+footer {
+  padding: 6px 8px 6px 12px;
 }
 
-@container (max-width: 440px) {
-  header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+@container (max-width: 460px) {
+  header .actions {
+    gap: 4px;
 
     :deep(.el-button) {
-      grid-area: 1 / 2 / 3 / 3;
-      padding-inline: 4px;
-    }
-  }
-
-  .overview {
-    padding: 8px;
-
-    :deep(.el-button) {
-      padding: 0 6px;
+      padding-inline: 7px;
       font-size: 12px;
     }
   }
 
+  .filters {
+    grid-template-columns: minmax(0, 1fr) 112px;
+    gap: 6px;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr) 96px;
+    padding-inline: 4px;
+    column-gap: 6px;
+  }
+
+  .legend > :last-child {
+    display: none;
+  }
+
+  .legend > :nth-child(2),
+  .status {
+    justify-self: end;
+    padding-right: 8px;
+  }
+
   article {
-    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'name status'
-      'file actions'
-      'meta actions';
-    padding-inline: 2px;
-    column-gap: 6px;
+      'subtitle actions';
+    row-gap: 0;
+  }
+
+  footer {
+    font-size: 12px;
+    padding-inline: 8px 0;
+    gap: 4px;
   }
 }
 
-@container (max-width: 330px) {
-  .totals {
-    font-size: 12px;
-    column-gap: 8px;
+@container (max-width: 345px) {
+  .filters :deep(.el-input__wrapper) {
+    padding-inline: 6px;
   }
 
-  .overview :deep(.el-icon) {
-    display: none;
+  .filters :deep(.el-input__inner::placeholder) {
+    font-size: 12px;
+  }
 
-    & + span {
-      margin: 0;
+  header .actions,
+  footer {
+    :deep(.el-button .el-icon) {
+      display: none;
+
+      & + span {
+        margin: 0;
+      }
     }
   }
 }
