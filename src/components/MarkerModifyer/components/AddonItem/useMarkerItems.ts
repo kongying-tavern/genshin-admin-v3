@@ -1,5 +1,13 @@
 import type { Ref } from 'vue'
-import type { AreaVo, ItemVo, MarkerItemLinkVo, MarkerVo } from '@/api/alova/globals'
+import type {
+  AreaVo,
+  IconOverride,
+  ItemTypeVo,
+  ItemVo,
+  MarkerItemLinkVo,
+  MarkerVo,
+} from '@/api/alova/globals'
+import { getChestPart, getChestTypes, groupChestItems } from '../../validators/chest'
 
 interface AreaData {
   areaIdMap: ReadonlyMap<number, AreaVo>
@@ -27,10 +35,12 @@ export const useMarkerItems = (
   form: Ref<MarkerVo>,
   areas: AreaData,
   catalog: { itemList: ItemVo[]; itemIdMap: ReadonlyMap<number, ItemVo> },
+  types: { itemTypeList: ItemTypeVo[] },
 ) => {
   const emptyTabs = ref<{ code: string; index: number }[]>([])
   const selectedCode = ref('')
 
+  const chestTypes = computed(() => getChestTypes(types.itemTypeList))
   const groups = computed(() => {
     const byCode = new Map<string, AreaGroup>()
     for (const link of form.value.itemList ?? []) {
@@ -48,7 +58,33 @@ export const useMarkerItems = (
       const area = areas.areaCodeMap.get(code)
       if (area && !byCode.has(code)) result.splice(index, 0, { area, items: [] })
     }
-    return result
+    return result.map(group => ({
+      ...group,
+      chest: groupChestItems(group.items, chestTypes.value, row => row.item),
+    }))
+  })
+
+  const hasUnresolved = computed(
+    () =>
+      (form.value.itemList?.length ?? 0)
+      !== groups.value.reduce((sum, group) => sum + group.items.length, 0),
+  )
+  const issue = computed(() => {
+    const list = form.value.itemList
+    if (!list?.length) return { message: '至少需要选择一项物品' }
+    if (hasUnresolved.value) return { message: '部分物品或地区不可用，请更新数据后重试' }
+    if (chestTypes.value.quality?.id === undefined || chestTypes.value.way?.id === undefined)
+      return { message: '缺少宝箱品质或获取方式分类，请更新数据后重试' }
+    for (const { area, items, chest } of groups.value) {
+      const code = area.code
+      if (items.some(({ link: { count = 0 } }) => !Number.isFinite(count) || count < 0))
+        return { code, message: '物品数量必须是有效的非负数' }
+      if (chest.conflict) return { code, message: `【${area.name}】最多只能选择一个宝箱品质` }
+      if (chest.missing) {
+        const required = chest.missing === 'quality' ? '一个宝箱品质' : '至少一种获取方式'
+        return { code, message: `请为【${area.name}】选择${required}` }
+      }
+    }
   })
 
   // 数量或同地区物品变化时，不触发地区附加信息的清理。
@@ -118,11 +154,44 @@ export const useMarkerItems = (
 
   const select = (items: ItemVo[]) => {
     if (!active.value) return
+    const qualityCount = active.value.chest.quality[0]?.link.count
     const existing = new Map(active.value.items.map(({ link }) => [link.itemId, link]))
     replaceActive(
       areaCode.value,
-      items.map(item => existing.get(item.id) ?? newLink(item)),
+      items.map(item => {
+        const count = getChestPart(item, chestTypes.value) === 'quality' ? qualityCount : undefined
+        return existing.get(item.id) ?? newLink(item, count)
+      }),
     )
+  }
+
+  const removeItem = (item: ItemVo) =>
+    select(selection.value.filter(selected => selected.id !== item.id))
+
+  // 只允许撤销紧邻的移除操作，外部回填或继续编辑物品后失效。
+  const removal = shallowRef<{
+    code: string
+    before: MarkerItemLinkVo[]
+    after: MarkerItemLinkVo[]
+    iconOverride?: IconOverride
+  }>()
+  const canUndo = computed(
+    () => removal.value?.code === areaCode.value && removal.value.after === form.value.itemList,
+  )
+  const removeChest = () => {
+    const before = form.value.itemList
+    if (!before || !active.value) return
+    const iconOverride = form.value.extra?.iconOverride
+    select(active.value.chest.other.map(row => row.item))
+    removal.value = { code: areaCode.value, before, after: form.value.itemList!, iconOverride }
+  }
+  const undoRemove = () => {
+    if (!canUndo.value || !removal.value) return
+    form.value.itemList = removal.value.before
+    if (form.value.extra?.iconOverride === null && removal.value.iconOverride)
+      form.value.extra.iconOverride = removal.value.iconOverride
+    emptyTabs.value = emptyTabs.value.filter(tab => tab.code !== areaCode.value)
+    removal.value = undefined
   }
 
   const setCount = (id: number, count: number) => {
@@ -133,6 +202,9 @@ export const useMarkerItems = (
 
   return reactive({
     groups,
+    chestTypes,
+    issue,
+    hasUnresolved,
     codes,
     areaCode,
     selection,
@@ -142,6 +214,10 @@ export const useMarkerItems = (
     changeArea,
     select,
     setCount,
+    removeItem,
+    removeChest,
+    canUndo,
+    undoRemove,
   })
 }
 

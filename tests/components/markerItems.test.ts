@@ -4,8 +4,8 @@ import { ref, watch } from 'vue'
 import { useMarkerItems } from '@/components/MarkerModifyer/components/AddonItem/useMarkerItems'
 
 const areas: AreaVo[] = [
-  { id: 1, code: 'a' },
-  { id: 2, code: 'b' },
+  { id: 1, code: 'a', name: '星落山谷' },
+  { id: 2, code: 'b', name: '苍风高地' },
   { id: 3, code: 'c' },
 ]
 const [flower, fruit, other, target]: ItemVo[] = [
@@ -15,6 +15,11 @@ const [flower, fruit, other, target]: ItemVo[] = [
   { id: 4, areaId: 3, name: '甜甜花', iconId: 44 },
 ]
 
+const quality = { id: 10, areaId: 1, name: '普通的宝箱', typeIdList: [1] }
+const way = { id: 11, areaId: 1, name: '解谜', typeIdList: [2] }
+const secondQuality = { ...quality, id: 12, name: '精致的宝箱' }
+const otherWay = { ...way, id: 13, areaId: 2 }
+
 function setup() {
   const form = ref<MarkerVo>({
     itemList: [
@@ -22,15 +27,21 @@ function setup() {
       { itemId: 3, count: 1 },
     ],
   })
+  const itemList = [flower, fruit, other, target, quality, way, secondQuality, otherWay]
   const data = {
     areaIdMap: new Map(areas.map(area => [area.id!, area])),
     areaCodeMap: new Map(areas.map(area => [area.code!, area])),
-    itemList: [flower, fruit, other, target],
-    itemIdMap: new Map([flower, fruit, other, target].map(item => [item.id!, item])),
+    itemList,
+    itemIdMap: new Map(itemList.map(item => [item.id!, item])),
   }
   const changed = vi.fn()
   watch(() => form.value.itemList, changed, { deep: true, flush: 'sync' })
-  const items = useMarkerItems(form, data, data)
+  const items = useMarkerItems(form, data, data, {
+    itemTypeList: [
+      { id: 1, name: '宝箱品质' },
+      { id: 2, name: '获取方式' },
+    ],
+  })
   return { form, items, changed }
 }
 
@@ -104,5 +115,49 @@ describe('点位物品草稿', () => {
     form.value.itemList!.push({ itemId: 99, count: 5 })
     items.select([fruit])
     expect(form.value.itemList).toContainEqual({ itemId: 99, count: 5 })
+    expect(items.hasUnresolved).toBe(true)
+    expect(items.issue?.message).toContain('不可用')
+  })
+
+  it('逐地区检查缺项和冲突，不会将其他地区的获取方式计入当前地区', () => {
+    const { form, items } = setup()
+    form.value.itemList = [{ itemId: 10 }, { itemId: 13 }]
+    expect(items.issue?.code).toBe('a')
+    expect(items.groups.map(group => group.chest.missing)).toEqual(['way', 'quality'])
+    items.select([quality, way])
+    expect(items.issue?.code).toBe('b')
+    form.value.itemList = [{ itemId: 10 }, { itemId: 12 }, { itemId: 11 }]
+    expect(items.issue?.message).toContain('最多')
+    items.removeItem(secondQuality)
+    expect(items.issue).toBeUndefined()
+  })
+
+  it('整组移除可以撤销，继续编辑物品后不能回滚新数据', () => {
+    const { form, items } = setup()
+    items.select([quality, way])
+    items.setCount(10, 3)
+    items.removeChest()
+    expect(items.selection).toEqual([])
+    expect(items.canUndo).toBe(true)
+    items.undoRemove()
+    expect(items.selection).toEqual([quality, way])
+    expect(form.value.itemList?.[0].count).toBe(3)
+    items.removeChest()
+    items.select([fruit])
+    expect(items.canUndo).toBe(false)
+    items.undoRemove()
+    expect(items.selection).toEqual([fruit])
+  })
+
+  it('空列表和不合法的数量不能提交', () => {
+    const { form, items } = setup()
+    for (const count of [-1, NaN, Infinity]) {
+      items.setCount(1, count)
+      expect(items.issue?.message).toContain('数量')
+    }
+    items.setCount(1, 0)
+    expect(items.issue).toBeUndefined()
+    form.value.itemList = undefined
+    expect(items.issue?.message).toContain('至少')
   })
 })

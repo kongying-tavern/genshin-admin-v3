@@ -3,7 +3,13 @@ import type { MarkerVo } from '@/api/alova/globals'
 import type { ElFormType } from '@/shared'
 import { WinDialog, WinDialogFooter, WinDialogTabPanel, WinDialogTitleBar } from '@/components'
 import { HiddenFlagEnum, specialMask } from '@/shared'
-import { useAccessStore, useAreaStore, useItemStore, useMarkerExtraStore } from '@/stores'
+import {
+  useAccessStore,
+  useAreaStore,
+  useItemStore,
+  useItemTypeStore,
+  useMarkerExtraStore,
+} from '@/stores'
 import { addonPanelRefKey } from '../shared'
 import { createMarkerDraft } from '../utils/markerDraft'
 import { useRules } from '../validators'
@@ -37,7 +43,8 @@ const handleUsingHistory = (history: MarkerVo) => {
   Object.assign(form.value, createMarkerDraft(history), { version: form.value.version })
 }
 
-const { rules } = useRules()
+const items = useMarkerItems(form, areaStore, itemStore, useItemTypeStore())
+const { rules } = useRules(items)
 
 const compact = useMediaQuery('(max-width: 840px)')
 const addonId = ref(compact.value ? '' : 'content')
@@ -47,8 +54,6 @@ const formRef = ref<ElFormType>()
 
 // ==================== 点位 extra ====================
 const markerExtraStore = useMarkerExtraStore()
-
-const items = useMarkerItems(form, areaStore, itemStore)
 
 /** @表单联动 当前可以被设置的 extra 配置 */
 const availableExtraConfig = computed(() => {
@@ -79,7 +84,7 @@ const availableExtraConfig = computed(() => {
 watch(
   () => availableExtraConfig.value,
   config => {
-    if (!form.value.extra) return
+    if (!form.value.extra || items.hasUnresolved) return
     const extraData = form.value.extra as DTO.MarkerExtra
     const { region_levels, is_underground } = extraData.underground ?? {}
     if (region_levels) {
@@ -127,7 +132,7 @@ const isExtraEditable = computed(() => {
 watch(
   () => isIconOverridable.value,
   avaliable => {
-    if (!form.value.extra || avaliable) {
+    if (!form.value.extra || items.hasUnresolved || avaliable) {
       return
     }
     Reflect.set(form.value.extra as DTO.MarkerExtra, 'iconOverride', null)
@@ -168,6 +173,10 @@ defineExpose({
       await formRef.value?.validate()
       return true
     } catch {
+      if (items.issue) {
+        if (items.issue.code) items.activate(items.issue.code)
+        addonId.value = 'itemList'
+      }
       throw new Error('表单校验失败')
     }
   },
@@ -226,7 +235,8 @@ defineExpose({
             <AddonItem :items v-model:addon-id="addonId" />
             <template #error="{ error }">
               <div
-                class="absolute -bottom-[18px] h-[18px] text-xs text-[var(--el-color-danger)] z-10"
+                class="w-full leading-[18px] text-xs text-[var(--el-color-danger)]"
+                role="alert"
                 :title="error"
               >
                 {{ error }}

@@ -5,8 +5,9 @@ import { AppIconTagRenderer } from '@/components'
 import { useIconStore, useItemTypeStore } from '@/stores'
 import { vCopyCleanText } from '@/utils'
 
-defineProps<{
+const props = defineProps<{
   data: ItemVo
+  part?: string
 }>()
 
 defineEmits<{
@@ -21,27 +22,11 @@ const count = defineModel<number>('count', {
   default: 0,
 })
 
-const numberCount = computed({
-  get: () => `${count.value}`,
-  set: value => {
-    const num = Number(value)
-    count.value = num
-  },
-})
-
-const virtualRef = defineModel<HTMLElement | undefined>('virtualRef', {
-  required: false,
-})
-
-const popoverItems = defineModel<number[] | undefined>('popoverItems', {
-  required: false,
-  default: () => [],
-})
-
-const setRestItems = (target: HTMLElement | undefined, items: number[] = []) => {
-  virtualRef.value = target
-  popoverItems.value = items
-}
+const typeNames = computed(
+  () =>
+    props.data.typeIdList?.map(id => itemTypeStore.itemTypeIdMap.get(id)?.name ?? `(id:${id})`)
+    ?? [],
+)
 </script>
 
 <template>
@@ -57,23 +42,25 @@ const setRestItems = (target: HTMLElement | undefined, items: number[] = []) => 
       />
     </div>
 
-    <div v-if="!data.typeIdList?.length" class="flex-shrink-0">未分类</div>
+    <span v-if="part" class="flex-shrink-0 mr-1 text-[var(--el-text-color-secondary)]">{{
+      part
+    }}</span>
+    <div v-else-if="!typeNames.length" class="flex-shrink-0">未分类</div>
 
     <div v-else class="flex-shrink-0 flex items-center gap-0.5">
       <div
         class="h-5 leading-5 px-1 rounded-sm flex items-center bg-[var(--el-color-warning-light-9)] text-[var(--el-color-warning)] text-xs"
-        :title="itemTypeStore.itemTypeIdMap.get(data.typeIdList[0])?.name"
+        :title="typeNames[0]"
       >
-        {{ itemTypeStore.itemTypeIdMap.get(data.typeIdList[0])?.name?.slice(-2) ?? 'unknown' }}
+        {{ typeNames[0].slice(-2) }}
       </div>
-      <div
-        v-if="data.typeIdList.length > 1"
-        class="h-5 leading-5 px-1 rounded-sm items-center bg-[var(--el-color-warning-light-9)] text-[var(--el-color-warning)]"
-        @pointerenter="ev => setRestItems(ev.target as HTMLElement, data.typeIdList?.slice(1))"
-        @pointerleave="() => setRestItems(undefined)"
-      >
-        +{{ data.typeIdList.length - 1 }}
-      </div>
+      <el-tooltip v-if="typeNames.length > 1" :content="typeNames.slice(1).join('、')">
+        <span
+          class="h-5 leading-5 px-1 rounded-sm bg-[var(--el-color-warning-light-9)] text-[var(--el-color-warning)]"
+        >
+          +{{ typeNames.length - 1 }}
+        </span>
+      </el-tooltip>
     </div>
 
     <div class="flex-1 px-0.5 whitespace-nowrap overflow-hidden text-ellipsis" :title="data.name">
@@ -81,19 +68,34 @@ const setRestItems = (target: HTMLElement | undefined, items: number[] = []) => 
     </div>
 
     <input
-      v-model="numberCount"
+      type="number"
+      min="0"
+      step="any"
+      :value="Number.isFinite(count) ? count : ''"
+      @input="count = ($event.target as HTMLInputElement).valueAsNumber"
       required
-      class="number-input flex-shink-0 rounded-sm flex pl-0.5 w-10 h-6 outline-none border border-[var(--el-border-color)] bg-[var(--el-bg-color)] hover:border-[var(--el-text-color-disabled)] focus:border-[var(--el-color-primary)] invalid:border-[var(--el-color-danger)] invalid:hover:border-[var(--el-color-danger)] invalid:focus:border-[var(--el-color-danger)]"
+      class="number-input flex-shrink-0 rounded-sm flex pl-0.5 w-10 h-6 outline-none border border-[var(--el-border-color)] bg-[var(--el-bg-color)] hover:border-[var(--el-text-color-disabled)] focus:border-[var(--el-color-primary)] invalid:border-[var(--el-color-danger)] invalid:hover:border-[var(--el-color-danger)] invalid:focus:border-[var(--el-color-danger)]"
       :aria-label="data.name + '数量'"
     />
 
-    <div
+    <button
+      type="button"
+      :aria-label="'移除' + data.name"
       class="flex-shrink-0 w-6 h-6 grid place-items-center ml-0.5 hover:bg-[var(--el-color-danger-light-7)] active:bg-[var(--el-color-danger-light-9)] rounded cursor-pointer"
       @click="() => $emit('delete')"
     >
       <el-icon color="var(--el-color-danger)">
         <Delete />
       </el-icon>
-    </div>
+    </button>
   </div>
 </template>
+
+<style scoped>
+.number-input {
+  appearance: textfield;
+  &::-webkit-inner-spin-button {
+    appearance: none;
+  }
+}
+</style>
