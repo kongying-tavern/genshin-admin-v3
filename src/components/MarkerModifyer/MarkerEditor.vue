@@ -3,11 +3,11 @@ import type { MarkerVo } from '@/api/alova/globals'
 import type { GSMapState } from '@/stores/types/genshin-map-state'
 import { Check, Close, Right } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { cloneDeep, isEqual } from 'lodash'
 import { registerForm } from '@/ai/bindings'
 import { useUserStore } from '@/stores'
 import { MarkerForm } from './components'
 import { useMarkerEdit, useRemoteMarker } from './hooks'
+import { createMarkerDraft, useMarkerDraftChanges } from './utils/markerDraft'
 
 const props = defineProps<{
   markerInfo: GSMapState.MarkerWithRenderConfig
@@ -20,13 +20,8 @@ const emits = defineEmits<{
 const isOfflineMode = import.meta.env.VITE_DEVELOPMENT_MODE === 'offline'
 
 /** 表单数据 */
-const form = ref(cloneDeep(props.markerInfo))
-
-/** 原始表单数据（进入 editor 时的快照） */
-const originalForm = ref<MarkerVo>(cloneDeep(props.markerInfo))
-
-/** 已修改的字段集合 */
-const modifiedFields = ref<Set<keyof MarkerVo>>(new Set())
+const form = ref(createMarkerDraft(props.markerInfo))
+const { modifiedFields, applyRemote } = useMarkerDraftChanges(form)
 
 /** 最后一次处理的远程版本号 */
 const lastHandledRemoteVersion = ref<number | undefined>(props.markerInfo.version)
@@ -75,103 +70,8 @@ const unbindForm = registerForm({
 
 onUnmounted(unbindForm)
 
-/**
- * 比较两个值是否相等（深度比较）
- */
-const deepEqual = (a: unknown, b: unknown): boolean => {
-  return isEqual(a, b)
-}
-
-/**
- * 检测表单字段的变化
- * version 字段不由用户控制，不参与修改检测
- */
-const detectFieldChanges = () => {
-  const changedFields = new Set<keyof MarkerVo>()
-
-  // 需要比较的字段（排除系统字段、render 属性和 version 字段）
-  const fieldsToCheck: (keyof MarkerVo)[] = [
-    'markerTitle',
-    'position',
-    'itemList',
-    'content',
-    'picture',
-    'videoPath',
-    'refreshTime',
-    'hiddenFlag',
-    'extra',
-    'linkageId',
-    'markerStamp',
-    'markerCreatorId',
-    'pictureCreatorId',
-  ]
-
-  for (const field of fieldsToCheck) {
-    const originalValue = originalForm.value[field]
-    const currentValue = form.value[field]
-
-    if (!deepEqual(originalValue, currentValue)) {
-      changedFields.add(field)
-    }
-  }
-
-  modifiedFields.value = changedFields
-}
-
-// 监听表单变化，检测字段修改
-watch(
-  () => form.value,
-  () => {
-    detectFieldChanges()
-  },
-  { deep: true },
-)
-
-/**
- * 合并远程数据到当前表单
- * 冲突处理：用户未修改过的字段直接覆盖，用户修改过的字段忽略
- * version 字段始终用远程数据覆盖（不由用户控制）
- */
 const mergeRemoteData = (remote: MarkerVo) => {
-  const merged = cloneDeep(form.value)
-
-  // version 字段始终用远程数据覆盖（不由用户控制）
-  if (remote.version !== undefined) {
-    merged.version = remote.version
-  }
-
-  // 需要合并的字段（排除 version，已单独处理）
-  const fieldsToMerge: (keyof MarkerVo)[] = [
-    'markerTitle',
-    'position',
-    'itemList',
-    'content',
-    'picture',
-    'videoPath',
-    'refreshTime',
-    'hiddenFlag',
-    'extra',
-    'linkageId',
-    'markerStamp',
-    'markerCreatorId',
-    'pictureCreatorId',
-    'updaterId',
-    'updateTime',
-  ]
-
-  for (const field of fieldsToMerge) {
-    // 如果用户未修改此字段，则用远程数据覆盖
-    if (!modifiedFields.value.has(field) && remote[field] !== undefined) {
-      ;(merged as Record<string, unknown>)[field as string] = cloneDeep(remote[field])
-    }
-  }
-
-  // 更新表单数据
-  Object.assign(form.value, merged)
-
-  // 更新原始表单数据为新的远程数据，重置修改追踪
-  originalForm.value = cloneDeep(merged)
-  modifiedFields.value.clear()
+  applyRemote(remote)
   lastHandledRemoteVersion.value = remote.version
 }
 

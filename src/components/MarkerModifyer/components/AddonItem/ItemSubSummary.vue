@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import type { InternalItemData } from './types'
+import type { ItemVo } from '@/api/alova/globals'
 import { Delete } from '@element-plus/icons-vue'
-import { useFormItem } from 'element-plus'
 import { AppIconTagRenderer } from '@/components'
 import { useIconStore, useItemTypeStore } from '@/stores'
 import { vCopyCleanText } from '@/utils'
 
 defineProps<{
-  data: InternalItemData
+  data: ItemVo
 }>()
 
 defineEmits<{
@@ -21,8 +20,6 @@ const count = defineModel<number>('count', {
   required: false,
   default: 0,
 })
-
-const { formItem } = useFormItem()
 
 const numberCount = computed({
   get: () => `${count.value}`,
@@ -55,43 +52,39 @@ const setRestItems = (target: HTMLElement | undefined, items: number[] = []) => 
     <div class="w-8 h-8 p-0.5">
       <AppIconTagRenderer
         :src="iconStore.iconTextureUrl"
-        :mapping="iconStore.iconCoordMap.get(data._raw.iconId ?? -1)"
+        :mapping="iconStore.iconCoordMap.get(data.iconId ?? -1)"
         class="w-full h-full"
       />
     </div>
 
-    <div v-if="!data._raw.typeIdList?.length" class="flex-shrink-0">未分类</div>
+    <div v-if="!data.typeIdList?.length" class="flex-shrink-0">未分类</div>
 
     <div v-else class="flex-shrink-0 flex items-center gap-0.5">
       <div
         class="h-5 leading-5 px-1 rounded-sm flex items-center bg-[var(--el-color-warning-light-9)] text-[var(--el-color-warning)] text-xs"
-        :title="itemTypeStore.itemTypeIdMap.get(data._raw.typeIdList[0])?.name"
+        :title="itemTypeStore.itemTypeIdMap.get(data.typeIdList[0])?.name"
       >
-        {{ itemTypeStore.itemTypeIdMap.get(data._raw.typeIdList[0])?.name?.slice(-2) ?? 'unknown' }}
+        {{ itemTypeStore.itemTypeIdMap.get(data.typeIdList[0])?.name?.slice(-2) ?? 'unknown' }}
       </div>
       <div
-        v-if="data._raw.typeIdList.length > 1"
+        v-if="data.typeIdList.length > 1"
         class="h-5 leading-5 px-1 rounded-sm items-center bg-[var(--el-color-warning-light-9)] text-[var(--el-color-warning)]"
-        @pointerenter="ev => setRestItems(ev.target as HTMLElement, data._raw.typeIdList?.slice(1))"
+        @pointerenter="ev => setRestItems(ev.target as HTMLElement, data.typeIdList?.slice(1))"
         @pointerleave="() => setRestItems(undefined)"
       >
-        +{{ data._raw.typeIdList.length - 1 }}
+        +{{ data.typeIdList.length - 1 }}
       </div>
     </div>
 
-    <div
-      class="flex-1 px-0.5 whitespace-nowrap overflow-hidden text-ellipsis"
-      :title="data._raw.name"
-    >
-      {{ data._raw.name }}
+    <div class="flex-1 px-0.5 whitespace-nowrap overflow-hidden text-ellipsis" :title="data.name">
+      {{ data.name }}
     </div>
 
     <input
       v-model="numberCount"
       required
       class="number-input flex-shink-0 rounded-sm flex pl-0.5 w-10 h-6 outline-none border border-[var(--el-border-color)] bg-[var(--el-bg-color)] hover:border-[var(--el-text-color-disabled)] focus:border-[var(--el-color-primary)] invalid:border-[var(--el-color-danger)] invalid:hover:border-[var(--el-color-danger)] invalid:focus:border-[var(--el-color-danger)]"
-      @input="() => formItem?.validate('change').catch(() => false)"
-      @blur="() => formItem?.validate('blur').catch(() => false)"
+      :aria-label="data.name + '数量'"
     />
 
     <div

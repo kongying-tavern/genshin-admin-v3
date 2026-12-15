@@ -1,23 +1,24 @@
 <script lang="ts" setup>
-import type { InternalItemData } from './AddonItem/types'
-import type { AreaVo, MarkerVo } from '@/api/alova/globals'
+import type { MarkerVo } from '@/api/alova/globals'
 import type { ElFormType } from '@/shared'
 import { WinDialog, WinDialogFooter, WinDialogTabPanel, WinDialogTitleBar } from '@/components'
 import { HiddenFlagEnum, specialMask } from '@/shared'
 import { useAccessStore, useAreaStore, useItemStore, useMarkerExtraStore } from '@/stores'
 import { addonPanelRefKey } from '../shared'
+import { createMarkerDraft } from '../utils/markerDraft'
 import { useRules } from '../validators'
 import AddonContenEditor from './AddonContenEditor.vue'
 import { AddonExtra } from './AddonExtra'
 import { AddonHistory } from './AddonHistory'
 import AddonImageEditor from './AddonImageEditor.vue'
 import { AddonItem } from './AddonItem'
+import { useMarkerItems } from './AddonItem/useMarkerItems'
 import AddonRefreshtimeEditor from './AddonRefreshtimeEditor.vue'
 import AddonVideo from './AddonVideo.vue'
 
-const props = defineProps<{
-  /** 双向绑定点位表单数据 */
-  modelValue: MarkerVo
+const form = defineModel<MarkerVo>({ required: true })
+
+defineProps<{
   /** 加载状态 */
   loading?: boolean
   /** 标题 */
@@ -25,7 +26,6 @@ const props = defineProps<{
 }>()
 
 const emits = defineEmits<{
-  'update:modelValue': [MarkerVo]
   close: []
 }>()
 
@@ -33,24 +33,8 @@ const areaStore = useAreaStore()
 const itemStore = useItemStore()
 const accessStore = useAccessStore()
 
-/** 表单数据 */
-const form = ref<MarkerVo>({
-  ...props.modelValue,
-  picture: props.modelValue.picture ?? '',
-  extra: props.modelValue.extra ?? {},
-})
-
-watch(
-  form,
-  () => {
-    if (props.loading) return
-    emits('update:modelValue', form.value)
-  },
-  { deep: true },
-)
-
 const handleUsingHistory = (history: MarkerVo) => {
-  Object.assign(form.value, history)
+  Object.assign(form.value, createMarkerDraft(history), { version: form.value.version })
 }
 
 const { rules } = useRules()
@@ -64,21 +48,11 @@ const formRef = ref<ElFormType>()
 // ==================== 点位 extra ====================
 const markerExtraStore = useMarkerExtraStore()
 
-const itemsGroup = ref<Map<AreaVo, InternalItemData[]>>(new Map())
-
-const areaCode = ref(
-  (() => {
-    const first = form.value.itemList?.[0]
-    if (!first) return ''
-    const item = itemStore.itemIdMap.get(first.itemId!)
-    if (!item) return ''
-    return areaStore.areaIdMap.get(item.areaId!)?.code ?? ''
-  })(),
-)
+const items = useMarkerItems(form, areaStore, itemStore)
 
 /** @表单联动 当前可以被设置的 extra 配置 */
 const availableExtraConfig = computed(() => {
-  const codes = [...itemsGroup.value.entries()].map(([area]) => area.code!)
+  const codes = items.codes
   if (!codes.length) return {}
   const config = codes.reduce((config, areaCode) => {
     const areaConfig = markerExtraStore.mergedAreaExtraConfigs[areaCode]
@@ -105,7 +79,8 @@ const availableExtraConfig = computed(() => {
 watch(
   () => availableExtraConfig.value,
   config => {
-    const extraData = (toValue(form).extra ?? {}) as DTO.MarkerExtra
+    if (!form.value.extra) return
+    const extraData = form.value.extra as DTO.MarkerExtra
     const { region_levels, is_underground } = extraData.underground ?? {}
     if (region_levels) {
       const { levels = [] } = config.underground ?? {}
@@ -181,7 +156,7 @@ const onAddonPanelTransitionEnd = (ev: TransitionEvent) => {
 
 // ==================== 面板样式 ====================
 const themeColor = computed(() => {
-  const code = toValue(areaCode)
+  const code = items.areaCode
   const zone = code.split(':')[1]
   if (!zone) return '#409eff'
   return `var(--gs-color-${zone.toLowerCase()})`
@@ -198,7 +173,7 @@ defineExpose({
   },
   /** 供 AI 表单句柄读取当前表单数据 */
   getForm: () => form.value,
-  /** 供 AI 表单句柄写入字段，watcher 会同步回父组件 v-model */
+  /** 供 AI 表单句柄写入字段 */
   setForm: (patch: Record<string, unknown>) => {
     Object.assign(form.value, patch)
   },
@@ -248,12 +223,7 @@ defineExpose({
           </el-form-item>
 
           <el-form-item label="所属物品" prop="itemList">
-            <AddonItem
-              v-model="form"
-              v-model:items-group="itemsGroup"
-              v-model:area-code="areaCode"
-              v-model:addon-id="addonId"
-            />
+            <AddonItem :items v-model:addon-id="addonId" />
             <template #error="{ error }">
               <div
                 class="absolute -bottom-[18px] h-[18px] text-xs text-[var(--el-color-danger)] z-10"

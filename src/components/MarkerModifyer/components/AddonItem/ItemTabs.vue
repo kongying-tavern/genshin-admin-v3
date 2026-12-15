@@ -1,172 +1,35 @@
 <script setup lang="ts">
-import type { InternalItemData } from './types'
-import type { AreaVo, ItemVo } from '@/api/alova/globals'
-import { formItemContextKey, useFormItem } from 'element-plus'
-import { useAreaStore, useItemStore, useItemTypeStore } from '@/stores'
+import type { MarkerItems } from './useMarkerItems'
+import type { AreaVo } from '@/api/alova/globals'
+import { useFormItem } from 'element-plus'
+import { useAreaStore, useItemTypeStore } from '@/stores'
 import { AddonTeleporter } from '..'
 import ItemDetail from './ItemDetail.vue'
 import ItemSubSummary from './ItemSubSummary.vue'
 
-const emits = defineEmits<{
-  removeArea: [AreaVo]
-  addArea: [AreaVo]
-  active: []
-}>()
-
+const props = defineProps<{ items: MarkerItems }>()
 const areaStore = useAreaStore()
-const itemStore = useItemStore()
 const itemTypeStore = useItemTypeStore()
-
-const isAddonActived = defineModel<boolean>('isAddonActived', {
-  required: false,
-  default: false,
-})
-
-const modelValue = defineModel<InternalItemData[]>('modelValue', {
-  required: false,
-  default: () => [],
-})
-
-const itemsGroup = defineModel<Map<AreaVo, InternalItemData[]>>('itemsGroup', {
-  required: false,
-  default: () => new Map(),
-})
-
-const deleteItem = (item: ItemVo) => {
-  const area = areaStore.areaIdMap.get(item.areaId!)
-  if (!area) return
-  const items = itemsGroup.value.get(area)
-  if (!items) return
-  const findIndex = items.findIndex(existItem => existItem.itemId === item.id)
-  if (findIndex < 0) return
-  items.splice(findIndex, 1)
-}
-
-const areaCode = defineModel<string>('areaCode', {
-  required: false,
-  default: '',
-})
-
+const isAddonActived = defineModel<boolean>('isAddonActived', { required: true })
 const { formItem } = useFormItem()
+const isError = computed(() => formItem?.validateState === 'error')
 
-/** 以物品 id 为索引的物品数量映射表，用于物品选择器在切换物品选中状态时的绑定 */
-const itemCountIdMap = computed(() =>
-  modelValue.value.reduce((map, item) => {
-    map.set(item.itemId!, item.count ?? 0)
-    return map
-  }, new Map<number, number>()),
+const isAreaDisabled = (area: AreaVo) =>
+  area.code !== props.items.areaCode && props.items.codes.includes(area.code!)
+
+watch(
+  () => props.items.groups,
+  () => formItem?.validate('change').catch(() => false),
 )
-
-const itemList = computed({
-  get: () => {
-    const area = areaStore.areaCodeMap.get(areaCode.value)
-    if (!area) return []
-    return (itemsGroup.value.get(area) ?? []).map(({ _raw }) => _raw)
-  },
-  set: list => {
-    const area = areaStore.areaCodeMap.get(areaCode.value)
-    if (!area) return false
-    // 从 itemCountIdMap 中继承物品数量
-    itemsGroup.value.set(
-      area,
-      list.map(item => ({
-        itemId: item.id,
-        count: itemCountIdMap.value.get(item.id!) ?? 1,
-        iconId: item.iconId,
-        _raw: item,
-      })),
-    )
-  },
-})
-
-watch(itemList, () => formItem?.validate('change')?.catch(() => false))
-
-const isAreaDisabled = computed(() => {
-  const areaSet = new Set([...itemsGroup.value.keys()].map(area => area.code!))
-  return (area: AreaVo) => area.code !== areaCode.value && areaSet.has(area.code!)
-})
-
-// 切换地区时使用新地区的同名物品进行替换
-const changeArea = (newAreaCode: string, oldAreaCode: string) => {
-  const newArea = areaStore.areaCodeMap.get(newAreaCode)
-  if (!newArea) return
-
-  const oldArea = areaStore.areaCodeMap.get(oldAreaCode)
-
-  // 如果没有 oldArea，则视为新增地区模式
-  if (!oldArea) {
-    emits('addArea', newArea)
-    return
-  }
-
-  /** 根据新地区 code 过滤出该地区的物品并构建物品名称映射表 */
-  const itemNameMap = itemStore.itemList.reduce((map, item) => {
-    if (item.areaId !== newArea.id) return map
-    const itemName = item.name ?? ''
-    if (!map.has(itemName)) map.set(itemName, [])
-    const items = map.get(itemName)!
-    items.push(item)
-    return map
-  }, new Map<string, ItemVo[]>())
-
-  /** 构建旧地区物品名称与数量映射表 */
-  const itemCountNameMap = (itemsGroup.value.get(oldArea) ?? []).reduce((map, item) => {
-    map.set(item._raw.name!, item.count ?? 0)
-    return map
-  }, new Map<string, number>())
-
-  /** 新地区物品分组 */
-  const newItemsGroup = new Map<AreaVo, InternalItemData[]>()
-
-  // 用新地区替换旧地区，保持 map 内键的顺序不变
-  itemsGroup.value.forEach((items, area) => {
-    if (area.code !== oldAreaCode) {
-      newItemsGroup.set(area, items)
-      return
-    }
-
-    /** 查找新地区具备相同名称的物品 */
-    const itemsWithSameName: InternalItemData[] = []
-
-    items.forEach(({ _raw: { name = '' } }) => {
-      const itemsInNewArea = itemNameMap.get(name)
-      if (!itemsInNewArea?.length) return
-      itemsInNewArea.forEach(item =>
-        itemsWithSameName.push({
-          _raw: item,
-          itemId: item.id,
-          // 从旧地区的物品名称与数量映射表中继承物品数量
-          count: itemCountNameMap.get(item.name ?? '') ?? 1,
-          iconId: item.iconId,
-        }),
-      )
-    })
-
-    newItemsGroup.set(newArea, itemsWithSameName)
-  })
-
-  itemsGroup.value = newItemsGroup
-  areaCode.value = newAreaCode
-}
-
-const prepareToAddItem = () => {
-  if (isAddonActived.value) return
-  formItem?.clearValidate()
-  areaCode.value = ''
-  isAddonActived.value = true
-}
 
 const virtualRef = ref<HTMLElement>()
 const popoverItems = shallowRef<number[]>([])
-
-const formItemContext = inject(formItemContextKey, undefined)
-const isError = computed(() => formItemContext?.validateState === 'error')
 </script>
 
 <template>
   <div class="item-summary-tabs">
     <div
-      v-if="!itemsGroup.size"
+      v-if="!items.groups.length"
       class="empty-button h-full border rounded grid place-items-center transition-all"
       :class="
         isAddonActived
@@ -179,7 +42,7 @@ const isError = computed(() => formItemContext?.validateState === 'error')
         active:text-[var(--el-color-primary)] \
         cursor-pointer'
       "
-      @click="prepareToAddItem"
+      @click="isAddonActived = true"
     >
       添加物品
     </div>
@@ -187,7 +50,8 @@ const isError = computed(() => formItemContext?.validateState === 'error')
     <div v-else class="tab-headers">
       <div class="flex-1 overflow-hidden">
         <el-tabs
-          v-model="areaCode"
+          :model-value="items.areaCode"
+          @update:model-value="code => items.activate(String(code))"
           class="item-tabs-header"
           type="border-card"
           :style="{
@@ -197,10 +61,10 @@ const isError = computed(() => formItemContext?.validateState === 'error')
                 ? 'var(--el-color-primary)'
                 : 'var(--el-border-color)',
           }"
-          @tab-click="() => emits('active')"
+          @tab-click="isAddonActived = true"
         >
           <el-tab-pane
-            v-for="[area, items] in itemsGroup"
+            v-for="{ area, items: rows } in items.groups"
             :key="area.id"
             :label="area.name"
             :name="area.code"
@@ -222,13 +86,13 @@ const isError = computed(() => formItemContext?.validateState === 'error')
             </template>
 
             <div class="h-[70px]">
-              <div v-if="!items.length" class="text-center px-2">当前地区没有物品</div>
-              <div v-if="!items.length" class="w-full flex items-center justify-center gap-2">
+              <div v-if="!rows.length" class="text-center px-2">当前地区没有物品</div>
+              <div v-if="!rows.length" class="w-full flex items-center justify-center gap-2">
                 <el-button
                   text
                   type="danger"
                   style="padding: 4px 8px"
-                  @click="() => emits('removeArea', area)"
+                  @click="items.removeEmptyArea(area.code!)"
                 >
                   删除地区
                 </el-button>
@@ -237,21 +101,24 @@ const isError = computed(() => formItemContext?.validateState === 'error')
                   text
                   type="primary"
                   style="padding: 4px 8px"
-                  @click="() => emits('active')"
+                  @click="isAddonActived = true"
                 >
                   添加物品
                 </el-button>
               </div>
               <el-scrollbar always noresize>
                 <ItemSubSummary
-                  v-for="item in items"
-                  :key="item.itemId"
-                  v-model:count="item.count"
+                  v-for="{ item, link } in rows"
+                  :key="item.id"
+                  :count="link.count"
+                  @update:count="count => items.setCount(item.id!, count)"
                   v-model:virtual-ref="virtualRef"
                   v-model:popover-items="popoverItems"
                   :data="item"
                   class="h-[32px]"
-                  @delete="() => deleteItem(item._raw)"
+                  @delete="
+                    items.select(items.selection.filter(selected => selected.id !== item.id))
+                  "
                 />
               </el-scrollbar>
             </div>
@@ -283,10 +150,11 @@ const isError = computed(() => formItemContext?.validateState === 'error')
 
     <AddonTeleporter :active="isAddonActived">
       <ItemDetail
-        v-model="itemList"
-        :area-code="areaCode"
+        :model-value="items.selection"
+        @update:model-value="items.select"
+        :area-code="items.areaCode"
         :is-area-disabled="isAreaDisabled"
-        @update:area-code="code => changeArea(code, areaCode)"
+        @update:area-code="items.changeArea"
       />
     </AddonTeleporter>
   </div>

@@ -2,11 +2,11 @@
 import type { MarkerCommand } from '@/stores/mapEntitySync/model'
 import type { ItemVo, MarkerVo } from '@/api/alova/globals'
 import { Check, Close } from '@element-plus/icons-vue'
-import { cloneDeep } from 'lodash'
 import { registerForm } from '@/ai/bindings'
 import { useUserStore } from '@/stores'
 import { MarkerForm } from './components'
 import { useMarkerCreate } from './hooks'
+import { createMarkerDraft } from './utils/markerDraft'
 
 const props = defineProps<{
   coordinate: DTO.Coordinate2D
@@ -22,7 +22,7 @@ const userStore = useUserStore()
 
 /** 初始化新增点位信息 */
 const initFormData = (): MarkerVo => {
-  if (props.restored) return cloneDeep(props.restored.draft)
+  if (props.restored) return props.restored.draft
   const [x, y] = props.coordinate
   return {
     markerTitle: props.defaultItem?.name ?? '',
@@ -45,7 +45,7 @@ const initFormData = (): MarkerVo => {
 }
 
 /** 表单数据 */
-const form = ref(initFormData())
+const form = ref(createMarkerDraft(initFormData()))
 const editorRef = useTemplateRef('editorRef')
 
 const { loading, finished, submit, onSuccess, onPending, onError } = useMarkerCreate(
