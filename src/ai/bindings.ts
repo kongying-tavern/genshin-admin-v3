@@ -221,6 +221,11 @@ export const waitFormOutcome = (
       if (form.events?.onSuccess) {
         attach(form.events.onSuccess(() => finish({ success: true })))
       }
+      if (form.events?.onPending) {
+        attach(
+          form.events.onPending(mutationId => finish({ success: null, pending: true, mutationId })),
+        )
+      }
       if (form.events?.onError) {
         attach(
           form.events.onError(error =>

@@ -11,18 +11,22 @@ import { useMapEntitySync } from './mapEntitySync'
 import { stageArchive } from './mapEntitySync/archives'
 import { sendMarkerCreate } from './mapEntitySync/markerCommands'
 import { verifyMarkerBatch } from './mapEntitySync/markerFreshness'
-import { isEntityId, validateEntities } from './mapEntitySync/model'
+import { existingPositionIds } from './mapEntitySync/markerCreateMatch'
+import { canDismissMarkerCreate, isEntityId, validateEntities } from './mapEntitySync/model'
 import {
   checkDetails,
   fetchMarkerReconciliation,
   verifyMarkerArchive,
 } from './mapEntitySync/sources'
 import { useEntityManager } from './mapEntitySync/useEntityManager'
+import { useMarkerCreateRecovery } from './mapEntitySync/useMarkerCreateRecovery'
 import { useSocketStore } from './socket'
+import { useUserStore } from './user'
 import { fetchMarkersWithUsersByIds } from './utils/fetchMarkersByIds'
 
 export const useMarkerStore = defineStore('global-marker', () => {
   const access = useAccessStore()
+  const user = useUserStore()
   const socket = useSocketStore()
   const sync = useMapEntitySync()
   type Session = ReturnType<typeof sync.current>
@@ -71,14 +75,28 @@ export const useMarkerStore = defineStore('global-marker', () => {
     { immediate: true, flush: 'sync' },
   )
 
-  const finishCreates = async (session: Session) => {
-    const commands = await db.mapMarkerCommand.where('scope').equals(session.scope).toArray()
-    if (!sync.isCurrent(session)) return
-    const completed = commands.filter(
-      command => command.markerId && sync.projection.entities.marker.has(command.markerId),
-    )
-    await db.mapMarkerCommand.bulkDelete(completed.map(({ scope, key }) => [scope, key]))
-  }
+  const finishCreates = (session: Session) =>
+    db.transaction('rw', db.mapMarkerCommand, async () => {
+      const commands = await db.mapMarkerCommand.where('scope').equals(session.scope).toArray()
+      if (!sync.isCurrent(session)) return
+      const completed = commands.filter(
+        command => command.markerId && sync.projection.entities.marker.has(command.markerId),
+      )
+      if (!completed.length) return
+      // 清除回执后，其他未决草稿仍需排除已明确归属的同坐标 ID。
+      const confirmed = completed.map(command =>
+        sync.projection.entities.marker.get(command.markerId!)!,
+      )
+      for (const command of commands) {
+        if (!command.previousIds || command.markerId || command.status === 'failed') continue
+        const ids = existingPositionIds(command.draft, confirmed)
+        if (ids.length)
+          await db.mapMarkerCommand.update([command.scope, command.key], {
+            previousIds: [...new Set([...command.previousIds, ...ids])],
+          })
+      }
+      await db.mapMarkerCommand.bulkDelete(completed.map(({ scope, key }) => [scope, key]))
+    })
 
   const manager = useEntityManager(sync, 'marker', async (session, full, task) => {
     const { state, entities, pending } = await sync.refresh(session)
@@ -170,14 +188,35 @@ export const useMarkerStore = defineStore('global-marker', () => {
     }
   }
 
-  const createMarker = async (form: MarkerVo) => {
+  const createMarker = async (form: MarkerVo, restored?: MarkerCommand) => {
     const session = sync.current()
-    const record = await sendMarkerCreate(sync, session, form)
+    const syncAccepted = (id: number) => {
+      if (!sync.isCurrent(session)) return
+      void readAfterMutation(session, id)
+        .then(() => finishCreates(session))
+        .catch(cause => sync.reportError(session, cause))
+    }
+    const record = await sendMarkerCreate(sync, session, form, {
+      restored,
+      userId: user.info?.id,
+      previousIds: sync.projection.state.resources.marker?.baseline
+        ? existingPositionIds(form, idMap.value.values())
+        : undefined,
+      onLateResult: result => {
+        if (!sync.isCurrent(session)) return
+        const name = result.draft.markerTitle || '未命名点位'
+        if (result.markerId) {
+          syncAccepted(result.markerId)
+          ElMessage.success(`点位「${name}」 #${result.markerId} 已创建，详情同步中`)
+        } else {
+          ElMessage.error(
+            `点位「${name}」创建失败，${result.error}。可从地图上的创建记录恢复草稿。`,
+          )
+        }
+      },
+    })
     const id = record.markerId!
-    // 已接收创建回执，后续失败由同步恢复。立即返回 ID 供表单展示。
-    void readAfterMutation(session, id)
-      .then(() => finishCreates(session))
-      .catch(cause => sync.reportError(session, cause))
+    syncAccepted(id)
     return { id, syncing: true as const }
   }
 
@@ -268,16 +307,17 @@ export const useMarkerStore = defineStore('global-marker', () => {
     }
   }
 
-  const acknowledgeUnknownCreate = async (key: string) => {
+  const createCandidates = useMarkerCreateRecovery(sync, pendingCreates, markerList, update)
+
+  const acknowledgeUnknownCreate = async (command: MarkerCommand) => {
     const session = sync.current()
+    if (command.scope !== session.scope) return
     await db.transaction('rw', db.mapMarkerCommand, async () => {
-      const record = await db.mapMarkerCommand.get([session.scope, key])
+      const key: [string, string] = [session.scope, command.key]
+      const current = await db.mapMarkerCommand.get(key)
       sync.assertCurrent(session)
-      if (
-        record?.status === 'unknown'
-        || (record?.status === 'sending' && Date.now() - record.createdAt > 5 * 60 * 1000)
-      )
-        await db.mapMarkerCommand.delete([session.scope, key])
+      if (current?.mutationId === command.mutationId && canDismissMarkerCreate(current, Date.now()))
+        await db.mapMarkerCommand.delete(key)
     })
   }
 
@@ -297,6 +337,7 @@ export const useMarkerStore = defineStore('global-marker', () => {
     deleteMarker,
     tweakMarkers,
     pendingCreates,
+    createCandidates,
     acknowledgeUnknownCreate,
   }
 })

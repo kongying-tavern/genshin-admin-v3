@@ -1,13 +1,18 @@
 <script setup lang="ts">
+import type { MarkerCommand } from '@/stores/mapEntitySync/model'
 import { Refresh, RefreshLeft, WarnTriangleFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { restoreMarkerCreate } from '@/components/MarkerModifyer/actions'
 import db from '@/database'
 import { now } from '@/shared'
 import { useMarkerStore } from '@/stores'
 import { listDatasets } from '@/stores/datasetStatus'
 import { MANAGER_PHASE_LABELS } from '@/stores/hooks'
 import { useMapEntitySync } from '@/stores/mapEntitySync'
+import { canDismissMarkerCreate } from '@/stores/mapEntitySync/model'
 import { useSocketStore } from '@/stores/socket'
+import { messageFrom } from '@/utils/messageFrom'
+import { closeSettingsDialog } from '../open'
 import { SettingBar, SettingGroup, SettingPanel } from '../components'
 
 const dbList = listDatasets().map(dataset => ({
@@ -39,17 +44,36 @@ const recheckDrafts = async () => {
   }
 }
 
-const acknowledgeDraft = async (key: string) => {
-  const scope = entitySync.scope
+const restoreDraft = async (command: MarkerCommand) => {
+  if (command.status !== 'failed') {
+    const confirmed = await ElMessageBox.confirm(
+      '原请求可能已经创建点位。请先核对地图和历史记录，重新提交可能产生重复点位。',
+      '恢复待确认草稿',
+      { confirmButtonText: '已核对，恢复表单', cancelButtonText: '返回', type: 'warning' },
+    ).then(
+      () => true,
+      () => false,
+    )
+    if (!confirmed) return
+  }
+  try {
+    restoreMarkerCreate(command)
+    closeSettingsDialog()
+  } catch (error) {
+    ElMessage.error(messageFrom(error, '恢复草稿失败'))
+  }
+}
+
+const acknowledgeDraft = async (command: MarkerCommand) => {
   const confirmed = await ElMessageBox.confirm(
-    '请先核对点位及历史记录。确认后会移除这条待核对草稿。',
+    '确认移除本地草稿？此操作不会删除或撤销服务器上的点位。',
     '确认处理草稿',
-    { confirmButtonText: '已人工核对', cancelButtonText: '返回', type: 'warning' },
+    { confirmButtonText: '移除草稿', cancelButtonText: '返回', type: 'warning' },
   ).then(
     () => true,
     () => false,
   )
-  if (confirmed && scope === entitySync.scope) await marker.acknowledgeUnknownCreate(key)
+  if (confirmed) await marker.acknowledgeUnknownCreate(command)
 }
 const syncInfo = (key: (typeof dbList)[number]['key']) => {
   if (key !== 'marker' && key !== 'item' && key !== 'markerLink') return ''
@@ -199,19 +223,35 @@ const deleteDatabase = async () => {
         v-for="command in marker.pendingCreates"
         :key="command.key"
         :label="command.draft.markerTitle || '未命名点位'"
-        :note="`坐标 ${command.draft.position ?? '未知'} · ${command.markerId ? `已创建 #${command.markerId}，详情同步中` : '结果待确认'}`"
       >
+        <template #note>
+          <div class="text-xs text-[var(--el-text-color-regular)]">
+            坐标 {{ command.draft.position ?? '未知' }} ·
+            <span v-if="command.markerId">已创建 #{{ command.markerId }}，详情同步中</span>
+            <span v-else-if="command.status === 'failed'">创建失败，{{ command.error }}</span>
+            <span v-else-if="command.status === 'sending'">等待服务器响应</span>
+            <span v-else>结果待确认</span>
+            <div v-if="marker.createCandidates.get(command.mutationId)?.length">
+              候选点位 #{{ marker.createCandidates.get(command.mutationId)?.join('、#') }}
+            </div>
+          </div>
+        </template>
         <template #setting>
-          <el-button text :loading="checkingDrafts" @click="recheckDrafts">核对点位</el-button>
-          <el-button
-            v-if="
-              command.status === 'unknown'
-              || (command.status === 'sending' && now - command.createdAt > 300000)
-            "
-            text
-            @click="acknowledgeDraft(command.key)"
-            >已人工核对</el-button
-          >
+          <div class="flex flex-wrap justify-end">
+            <el-button
+              v-if="command.status !== 'failed'"
+              text
+              :loading="checkingDrafts"
+              @click="recheckDrafts"
+              >核对点位</el-button
+            >
+            <template v-if="canDismissMarkerCreate(command, now)">
+              <el-button text type="primary" @click="restoreDraft(command)">恢复草稿</el-button>
+              <el-button text @click="acknowledgeDraft(command)">
+                {{ command.status === 'failed' ? '移除草稿' : '已人工核对' }}
+              </el-button>
+            </template>
+          </div>
         </template>
       </SettingBar>
     </SettingGroup>

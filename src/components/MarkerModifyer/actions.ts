@@ -1,4 +1,5 @@
 import type { ItemVo, MarkerVo } from '@/api/alova/globals'
+import type { MarkerCommand } from '@/stores/mapEntitySync/model'
 import type { GlobalDialogControllerImpl } from '@/components/AppDialog'
 import { GlobalDialogService, getGlobalDialogState } from '@/components/AppDialog'
 import { MapAiError } from '@/ai/errors'
@@ -6,9 +7,12 @@ import {
   useAccessStore,
   useItemStore,
   useMapStateStore,
+  useMarkerStore,
   usePreferenceStore,
   useUserStore,
 } from '@/stores'
+import { useMapEntitySync } from '@/stores/mapEntitySync'
+import { canDismissMarkerCreate } from '@/stores/mapEntitySync/model'
 import MarkerCreator from './MarkerCreator.vue'
 import MarkerEditor from './MarkerEditor.vue'
 
@@ -135,6 +139,7 @@ export const openMarkerEditorDialog = (marker: MarkerVo): OpenMarkerDialogResult
 export const openMarkerCreatorDialog = (
   coordinate: DTO.Coordinate2D,
   defaultItem?: ItemVo,
+  restored?: MarkerCommand,
 ): OpenMarkerDialogResult => {
   assertLogin()
   if (!useAccessStore().get('MARKER_CREATE')) {
@@ -160,7 +165,7 @@ export const openMarkerCreatorDialog = (
       closeOnClickModal: false,
       closeOnPressEscape: false,
     })
-    .props({ coordinate, defaultItem })
+    .props({ coordinate, defaultItem, restored })
     .open(MarkerCreator)
 
   const id = service._getId()
@@ -178,6 +183,21 @@ export const openMarkerCreatorDialog = (
     queued:
       getGlobalDialogState().currentId !== undefined && getGlobalDialogState().currentId !== id,
   }
+}
+
+/** 仅恢复表单，用户主动再次提交时才替换旧回执。 */
+export const restoreMarkerCreate = (command: MarkerCommand) => {
+  const current = useMarkerStore().pendingCreates.find(row => row.mutationId === command.mutationId)
+  if (
+    !current
+    || current.scope !== useMapEntitySync().scope
+    || !canDismissMarkerCreate(current, Date.now())
+  )
+    throw new Error('草稿状态已变更，请重新核对点位')
+  const parts = current.draft.position?.split(',')
+  if (parts?.length !== 2 || !parts.every(value => value.trim() && Number.isFinite(Number(value))))
+    throw new Error('草稿中的点位坐标无效')
+  return openMarkerCreatorDialog([Number(parts[0]), Number(parts[1])], undefined, current)
 }
 
 /** 关闭当前点位弹窗 */

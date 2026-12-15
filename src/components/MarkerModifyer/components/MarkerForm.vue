@@ -225,7 +225,7 @@ defineExpose({
     </WinDialogTitleBar>
 
     <WinDialogTabPanel class="marker-form-body">
-      <div class="marker-editor-form grid h-full rounded-lg">
+      <div class="marker-editor-form grid h-full rounded-lg" :inert="loading || undefined">
         <el-form
           ref="formRef"
           :rules="rules"

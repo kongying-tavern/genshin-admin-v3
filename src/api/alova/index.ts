@@ -84,7 +84,8 @@ export const alovaInstance = createAlova({
     if (raw) {
       return onBinaryDownload ? observeBinaryDownload(response, onBinaryDownload) : response
     }
-    if (response.headers.get('Content-Type') !== 'application/json') return response
+    const mediaType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
+    if (mediaType !== 'application/json' && !mediaType?.endsWith('+json')) return response
 
     const data = await response.json()
 

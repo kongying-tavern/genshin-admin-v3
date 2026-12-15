@@ -1,7 +1,8 @@
 <script lang="ts" setup>
-import type { ShallowRef } from 'vue'
+import type { MarkerCommand } from '@/stores/mapEntitySync/model'
 import type { ItemVo, MarkerVo } from '@/api/alova/globals'
 import { Check, Close } from '@element-plus/icons-vue'
+import { cloneDeep } from 'lodash'
 import { registerForm } from '@/ai/bindings'
 import { useUserStore } from '@/stores'
 import { MarkerForm } from './components'
@@ -10,6 +11,7 @@ import { useMarkerCreate } from './hooks'
 const props = defineProps<{
   coordinate: DTO.Coordinate2D
   defaultItem?: ItemVo
+  restored?: MarkerCommand
 }>()
 
 const emits = defineEmits<{
@@ -20,6 +22,7 @@ const userStore = useUserStore()
 
 /** 初始化新增点位信息 */
 const initFormData = (): MarkerVo => {
+  if (props.restored) return cloneDeep(props.restored.draft)
   const [x, y] = props.coordinate
   return {
     markerTitle: props.defaultItem?.name ?? '',
@@ -45,19 +48,14 @@ const initFormData = (): MarkerVo => {
 const form = ref(initFormData())
 const editorRef = useTemplateRef('editorRef')
 
-const {
-  loading,
-  isSuccess,
-  submit,
-  onSuccess,
-  onError,
-  unconfirmed,
-  recheck,
-  checking,
-  candidates,
-} = useMarkerCreate(form, editorRef as ShallowRef<InstanceType<typeof MarkerForm>>)
+const { loading, finished, submit, onSuccess, onPending, onError } = useMarkerCreate(
+  form,
+  editorRef,
+  props.restored,
+)
 
 onSuccess(() => emits('close'))
+onPending(() => emits('close'))
 
 const unbindForm = registerForm({
   id: 'markerCreator',
@@ -74,11 +72,12 @@ const unbindForm = registerForm({
   },
   submit: () => submit(),
   close: () => emits('close'),
-  isBusy: () => loading.value || Boolean(unconfirmed.value),
+  isBusy: () => loading.value || finished.value,
   isDirty: () => false,
   events: {
     onSuccess: callback => onSuccess(() => callback()),
-    onError: callback => onError(error => callback(error)),
+    onError,
+    onPending,
   },
 })
 
@@ -94,17 +93,11 @@ onUnmounted(unbindForm)
     @close="() => emits('close')"
   >
     <template #footer>
-      <div v-if="unconfirmed" class="mr-auto pr-4 text-left text-xs" role="status">
-        <div>创建结果待确认。草稿已保存。</div>
-        <div v-if="candidates?.length">同坐标、同物品的点位 ID {{ candidates.join('、') }}</div>
-        <div v-else-if="candidates">本轮未找到相同坐标和物品的点位。</div>
-        <el-button text type="primary" :loading="checking" @click="recheck">核对已有点位</el-button>
-      </div>
       <div class="flex justify-end ml-auto">
         <el-button
           :icon="Check"
           :loading="loading"
-          :disabled="isSuccess || Boolean(unconfirmed)"
+          :disabled="finished"
           type="primary"
           @click="submit"
         >

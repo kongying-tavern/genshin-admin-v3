@@ -187,6 +187,7 @@ export interface FormDefinition {
   events?: {
     onSuccess?: FormSuccessHook
     onError?: FormErrorHook
+    onPending?: (callback: (mutationId: string) => void) => { off?: () => void } | void
   }
 }
 
@@ -195,6 +196,8 @@ export interface FormOutcome {
   success: boolean | null
   error?: string
   timedOut?: boolean
+  pending?: boolean
+  mutationId?: string
   validationError?: boolean
 }
 

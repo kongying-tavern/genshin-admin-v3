@@ -30,6 +30,7 @@ import MapDataCheckStatus from '@/components/MapDataCheckStatus.vue'
 import OverlayHoverGuide from '@/components/MapOverlayController/OverlayHoverGuide.vue'
 import { provideOverlayHover } from '@/components/MapOverlayController/overlayHover'
 import MapPointerCrosshair from '@/components/MapPointerCrosshair/MapPointerCrosshair.vue'
+import MarkerCreateStatus from '@/components/MarkerCreateStatus.vue'
 import { useMapLayers, useMapRenderGate, useTheme } from '@/hooks'
 import { EaseoutInterpolator, GenshinMapDeck, GSZoomController } from '@/packages/map'
 import {
@@ -375,6 +376,7 @@ onMounted(() => {
 
       <AppStateBar />
       <AppDevInfo />
+      <MarkerCreateStatus v-if="userStore.isLogin" />
       <AppSiderMenu />
       <div
         v-if="mapDataStatus"

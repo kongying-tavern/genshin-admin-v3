@@ -149,7 +149,7 @@ await __MAP_AI__.events.waitFor({
 | `markers.list` | R | 分页查询点位，支持 scope/标题/地区/物品/类型/隐藏标记/排序等 |
 | `markers.get` | R | 按 id 读取完整点位；本地不存在时回源 |
 | `markers.focus` | R | 地图移动到点位并打开点位弹窗 |
-| `markers.create` | W | 直接调用 store 创建点位。返回 `{ marker: { id }, syncing: true }` 表示服务端已确认创建，随后按 ID 同步详情 |
+| `markers.create` | W | 直接调用 store 创建点位。返回 `{ marker: { id }, syncing: true }` 表示服务端已确认创建，随后按 ID 同步详情。返回 `{ pending: true, mutationId }` 表示转入后台核对，不应再次调用创建 |
 | `markers.update` | W | 直接调用 store 更新点位（需要完整 MarkerVo 与 version） |
 | `markers.delete` | W | 直接删除点位（不经过界面确认框） |
 | `markers.tweak` | W | 批量修改点位（TweakVo[]） |
@@ -329,9 +329,12 @@ await __MAP_AI__.call('forms.close', { id: 'markerEditor' })
 { success: false, error: '表单校验失败', validationError: true }
 { success: false, error: '...' }
 { success: null, timedOut: true }
+{ success: null, pending: true, mutationId: '本地提交标识' }
 ```
 
-同时会发出 `form:submitted`、`form:succeeded` 或 `form:failed` 事件。
+提交时会发出 `form:submitted`，有明确结果时再发出 `form:succeeded` 或 `form:failed`。
+
+`markerCreator` 在请求发出后最多等待 8 秒。未能收到有效回执时表单关闭，默认等待模式返回 `success: null, pending: true` 和本地提交标识，地图上的创建记录继续核对。这与桥接调用自身的 `timedOut` 不同。请勿自动重发创建请求，也不要刷新或关闭页面。明确被拒绝时表单保留，若拒绝响应在关窗后到达，可从创建记录恢复草稿。[创建结果与核对方式](./architecture/map-entity-sync.md#创建回执与视图更新)
 
 > `forms.submit({ id: 'login' })` 成功后额外等待用户信息加载完成（最多 10 秒），避免紧接着查询 `auth.status` 时仍看到 `isLogin: false`。若需要更可控的登录流程，优先使用 `auth.login`。
 

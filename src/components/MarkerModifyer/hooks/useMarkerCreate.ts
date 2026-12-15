@@ -1,122 +1,68 @@
 import type { Ref, ShallowRef } from 'vue'
 import type { MarkerForm } from '../components'
 import type { MarkerVo } from '@/api/alova/globals'
+import type { MarkerCommand } from '@/stores/mapEntitySync/model'
 import { ElMessage } from 'element-plus'
-import { omit } from 'lodash'
-import { useFetchHook } from '@/hooks'
+import { cloneDeep, omit } from 'lodash'
 import { useMarkerStore, useUserStore } from '@/stores'
 import { MarkerCreateUnconfirmed } from '@/stores/mapEntitySync/markerCommands'
 import { usePictureUpload } from './usePictureUpload'
 
-/** 新增点位，已自动处理 version 和 methodType 字段 */
 export const useMarkerCreate = (
-  markerData: Ref<MarkerVo | null>,
-  editorRef: ShallowRef<InstanceType<typeof MarkerForm>>,
+  markerData: Ref<MarkerVo>,
+  editorRef: ShallowRef<InstanceType<typeof MarkerForm> | null>,
+  restored?: MarkerCommand,
 ) => {
   const userStore = useUserStore()
   const markerStore = useMarkerStore()
-
-  const commonKeys: (keyof MarkerVo)[] = ['updateTime', 'createTime']
-
-  const buildAdminMarkerForm = (marker: MarkerVo): MarkerVo => {
-    return {
-      ...omit(marker, commonKeys),
-      pictureCreatorId: marker.picture ? userStore.info?.id : undefined,
-    }
-  }
-
+  const userId = userStore.info?.id
   const { tryUploadPicture } = usePictureUpload()
+  const success = createEventHook<void>()
+  const pending = createEventHook<string>()
+  const failure = createEventHook<Error>()
+  const loading = ref(false)
+  const finished = ref(false)
 
-  /**
-   * 用于解决以下问题:
-   * 在请求成功到弹窗关闭的间隙内 loading 会重置，此时双击提交会导致重复请求。
-   */
-  const isSuccess = ref(false)
-
-  /** 是否存在正在进行的提交 */
-  const isSubmitting = ref(false)
-  const unconfirmed = ref('')
-  const checking = ref(false)
-  const candidates = ref<number[]>()
-
-  const recheck = async () => {
-    const draft = markerData.value
-    if (!draft || checking.value) return
-    checking.value = true
+  const submit = async () => {
+    // DOM 禁用按钮前也要阻止双击，关闭动画期间保持锁定。
+    if (loading.value || finished.value) return
+    loading.value = true
     try {
-      await markerStore.update()
-      if (markerStore.managerError) {
-        ElMessage.error(markerStore.managerError)
+      await editorRef.value?.validate()
+      const form: MarkerVo = cloneDeep(omit(markerData.value, ['updateTime', 'createTime']))
+      form.pictureCreatorId = form.picture ? userStore.info?.id : undefined
+      await tryUploadPicture(form)
+      if (!userId || userStore.info?.id !== userId)
+        throw new Error('登录账号已更换，请重新打开表单')
+      const { id } = await markerStore.createMarker(form, restored)
+      finished.value = true
+      ElMessage.success(`点位 ${id} 已创建，详情同步中`)
+      success.trigger()
+    } catch (cause) {
+      if (cause instanceof MarkerCreateUnconfirmed) {
+        finished.value = true
+        ElMessage.warning({
+          message: cause.message,
+          duration: 6000,
+          grouping: true,
+          showClose: true,
+        })
+        pending.trigger(cause.mutationId)
         return
       }
-      const itemIds = new Set(draft.itemList?.map(item => item.itemId))
-      candidates.value = markerStore.markerList
-        .filter(
-          row =>
-            row.position === draft.position && row.itemList?.some(item => itemIds.has(item.itemId)),
-        )
-        .flatMap(row => (row.id ? [row.id] : []))
+      const error = cause instanceof Error ? cause : new Error(String(cause))
+      ElMessage.error(`新增点位失败，${error.message}`)
+      failure.trigger(error)
     } finally {
-      checking.value = false
+      loading.value = false
     }
   }
-
-  const {
-    refresh: request,
-    onSuccess,
-    onError,
-    ...rest
-  } = useFetchHook({
-    onRequest: async () => {
-      if (!markerData.value) throw new Error('表单数据为空')
-      await editorRef.value?.validate()
-      const form = buildAdminMarkerForm(markerData.value)
-      await tryUploadPicture(form)
-      return markerStore.createMarker(form)
-    },
-  })
-
-  /**
-   * 提交新增（带防止重复提交的同步锁）
-   * loading 需要等待 DOM 更新后才会禁用按钮，极快双击时第二次点击可能先于此触发；
-   * 并且 refresh 被重复调用时会中止上一次调用并再次发起请求，无法阻止重复写入。
-   * 因此需要在调用入口同步加锁，仅在失败时解锁以允许重试。
-   */
-  const submit = async () => {
-    if (isSubmitting.value || isSuccess.value || unconfirmed.value) return
-    isSubmitting.value = true
-    try {
-      return await request()
-    } finally {
-      if (!isSuccess.value) isSubmitting.value = false
-    }
-  }
-
-  onSuccess(({ id }) => {
-    isSuccess.value = true
-    ElMessage.success({
-      message: `点位 ${id} 已创建，详情同步中`,
-    })
-  })
-
-  onError(err => {
-    if (err instanceof MarkerCreateUnconfirmed) {
-      unconfirmed.value = err.mutationId
-      ElMessage.warning(err.message)
-      return
-    }
-    ElMessage.error(`新增点位失败，原因为：${err.message}`)
-  })
-
   return {
-    isSuccess,
+    loading,
+    finished,
     submit,
-    onSuccess,
-    onError,
-    unconfirmed,
-    recheck,
-    checking,
-    candidates,
-    ...rest,
+    onSuccess: success.on,
+    onPending: pending.on,
+    onError: failure.on,
   }
 }

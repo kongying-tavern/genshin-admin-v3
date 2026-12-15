@@ -7,7 +7,7 @@ export interface CapturedRequest {
 }
 
 /**
- * 构造 JSON 响应（alova 的 responded 只会对 `application/json` 做解析）
+ * 构造标准 JSON 响应
  */
 export const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {

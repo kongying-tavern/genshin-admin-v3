@@ -20,6 +20,16 @@
 
 ## 创建回执与视图更新
 
-点位创建在发送前将同一作用域下的草稿及标识落盘。收到服务端的新 ID 后立即返回，随后按 ID 异步回读详情。回读失败时继续同步同一 ID。请求结果未知时保留草稿，拦截同一草稿的再次发送，表单可重新核对同坐标且物品重合的点位。设置的「数据库」页可查看待确认创建与各资源核对状态。[创建回执](../../src/stores/mapEntitySync/markerCommands.ts) · [表单核对](../../src/components/MarkerModifyer/hooks/useMarkerCreate.ts) · [创建用例](../../tests/stores/markerCommands.test.ts)
+点位创建先校验表单、上传图片，再在当前作用域保存提交快照、提交账号和本地标识。有完整基线时，还会记录同坐标的已有 ID。保存失败时不发送创建请求。相同草稿的未决记录会拦截重复写入。创建请求发出后，表单最多等待 8 秒。[创建回执](../../src/stores/mapEntitySync/markerCommands.ts) · [创建用例](../../tests/stores/markerCommands.test.ts)
+
+- 收到新 ID 时关闭表单，随后按 ID 异步回读详情。详情回读失败时继续同步同一 ID。
+- 收到明确的业务拒绝或 HTTP 400、401、403、404、409、422 时，保留表单供用户处理。Alova 按响应的媒体类型解析 JSON，兼容大小写、字符集参数和 `+json`。
+- 响应中断、缺少有效 ID 或等待超时时，关闭表单并提醒「【请勿刷新或关闭页面】」。超时后原请求仍在后台继续。迟到的 ID 触发详情同步，迟到的明确拒绝保留失败原因和可恢复草稿。结果按作用域和提交标识写回，避免覆盖同一草稿的新提交。
+
+[地图上的创建记录](../../src/components/MarkerCreateStatus.vue)展示待确认和关窗后明确失败的点位，可重新核对、查看候选 ID 或恢复失败草稿。设置中的「数据库」页可人工处理未决记录，发送中的请求需超过 5 分钟才可人工处理。恢复未决草稿前提示重复创建风险。打开和取消恢复表单都保留原记录，只有主动再次提交才替换。刷新页面后可从 IndexedDB 找回记录，但正在等待的网络响应可能丢失。
+
+[后台核对](../../src/stores/mapEntitySync/useMarkerCreateRecovery.ts)先检查已同步的点位，也会响应 WebSocket 推送、差异或全量更新带来的数据变化。新进入待确认的草稿共用一次延迟 3 秒的差异更新，之后沿用现有网络恢复和定时核对。后台只读回数据，不自动重发创建请求。
+
+[匹配规则](../../src/stores/mapEntitySync/markerCreateMatch.ts)按数值比较坐标，排除提交前已有的 ID 和已归属其他请求的 ID。只有候选唯一、基线可用、创建账号一致、创建时间相差不超过 5 分钟，且标题、正文、完整物品 ID 和数量一致时才自动结束核对。正文统一换行符，物品顺序不影响匹配。缺少证据、存在多个候选或多份草稿可能对应同一 ID 时留给用户核对。内容匹配存在误认可能，查无候选也无法证明创建失败。[匹配用例](../../tests/stores/markerCreateMatch.test.ts) · [后台核对用例](../../tests/stores/markerCreateRecovery.test.ts)
 
 点位管理页将作用域、点位和物品修订号纳入筛选缓存，关联图层订阅关联数据的更新。客户端本地修订号用于区分已观察到的变化。跨资源服务端事务的重放和命令幂等仍属于协议提案。[管理页筛选](../../src/pages/pageMarkerManager/hooks/useMarkerList.ts) · [关联图层](../../src/hooks/useMapLayers/useLinkLayer.ts) · [同步协议提案](../plan/map-entity-sync-protocol.md)

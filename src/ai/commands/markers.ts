@@ -7,6 +7,7 @@ import { useMarkerControl } from '@/hooks/useMarkerControl'
 import { useAccessStore } from '@/stores/access'
 import { useAreaStore } from '@/stores/area'
 import { useItemStore } from '@/stores/item'
+import { MarkerCreateUnconfirmed } from '@/stores/mapEntitySync/markerCommands'
 import { useMapStateStore } from '@/stores/mapState'
 import { useMarkerStore } from '@/stores/marker'
 import { useUserStore } from '@/stores/user'
@@ -304,20 +305,26 @@ export const createMarkerCommands = (): BridgeCommand[] => [
   {
     id: 'markers.create',
     title: '创建点位',
-    description: '直接创建点位，返回服务端已确认的 ID 与详情同步状态',
+    description: '直接创建点位，返回已确认的 ID 或待核对的本地提交标识',
     access: 'write',
     tags: ['danger-write'],
     params: objectSchema(
       { data: { type: 'object', additionalProperties: true, description: 'MarkerVo' } },
       ['data'],
     ),
-    returns: '{ marker: { id }, syncing: true }',
+    returns: '{ marker: { id }, syncing: true } | { pending: true, mutationId }',
     handler: async params => {
       assertLogin()
       assertAccess('MARKER_CREATE')
       const markerStore = useMarkerStore()
-      const { id, syncing } = await markerStore.createMarker(params.data as MarkerVo)
-      return { marker: { id }, syncing }
+      try {
+        const { id, syncing } = await markerStore.createMarker(params.data as MarkerVo)
+        return { marker: { id }, syncing }
+      } catch (error) {
+        if (error instanceof MarkerCreateUnconfirmed)
+          return { pending: true, mutationId: error.mutationId }
+        throw error
+      }
     },
   },
   {

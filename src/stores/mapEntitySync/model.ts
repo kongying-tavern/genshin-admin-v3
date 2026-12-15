@@ -57,11 +57,27 @@ export interface MarkerCommand {
   scope: string
   key: string
   mutationId: string
-  status: 'sending' | 'unknown' | 'accepted'
+  status: 'sending' | 'unknown' | 'accepted' | 'failed'
   createdAt: number
   draft: MarkerVo
   markerId?: number
+  /** 旧回执和基线尚未就绪的提交不能靠内容自动确认。 */
+  previousIds?: number[]
+  userId?: number
+  error?: string
 }
+
+/** 仅限制表单的等待时间，原请求仍可在后台返回。 */
+export const MARKER_CREATE_WAIT_MS = 8000
+
+export const isPendingMarkerCreate = (command: MarkerCommand, now: number) =>
+  command.status === 'unknown'
+  || (command.status === 'sending' && now - command.createdAt >= MARKER_CREATE_WAIT_MS)
+
+export const canDismissMarkerCreate = (command: MarkerCommand, now: number) =>
+  command.status === 'unknown'
+  || command.status === 'failed'
+  || (command.status === 'sending' && now - command.createdAt > 5 * 60 * 1000)
 
 export interface EntityBatch {
   updates?: readonly MapEntities[MapResource][]

@@ -120,6 +120,38 @@ describe('共享 alova 实例的响应处理', () => {
   })
 
   it.each([
+    'application/json;charset=UTF-8',
+    'Application/JSON ; charset=utf-8',
+    'application/vnd.api+json; charset=utf-8',
+  ])('从 %s 响应中读取新点位 ID', async contentType => {
+    http.respond = () => new Response('{"data":42}', { headers: { 'Content-Type': contentType } })
+
+    await expect(Apis.marker.createMarker({ data: {} })).resolves.toEqual({ data: 42 })
+  })
+
+  it('带字符集的点位创建业务错误仍可与网络异常区分', async () => {
+    http.respond = () =>
+      new Response('{"error":true,"message":"点位坐标无效"}', {
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      })
+
+    await expect(Apis.marker.createMarker({ data: {} })).rejects.toMatchObject({
+      status: 200,
+      business: true,
+      message: '点位坐标无效',
+    })
+  })
+
+  it.each([
+    { contentType: 'application/jsonp', raw: false },
+    { contentType: 'application/json; charset=UTF-8', raw: true },
+  ])('保留原始响应（$contentType，raw=$raw）', async ({ contentType, raw }) => {
+    http.respond = () => new Response('原始内容', { headers: { 'Content-Type': contentType } })
+
+    await expect(Apis.role.listRole({ meta: { raw } })).resolves.toBeInstanceOf(Response)
+  })
+
+  it.each([
     { name: '已知大小', hasLength: true, compressed: false },
     { name: '未知大小', hasLength: false, compressed: false },
     { name: 'HTTP 压缩', hasLength: true, compressed: true },
