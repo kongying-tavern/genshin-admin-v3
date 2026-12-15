@@ -16,7 +16,7 @@ const { initLoading, thumbImageUrl } = useMarkerPicture(modelValue)
 // ==================== 待上传图片 ====================
 const {
   loading,
-  localPictureUrl: newPictureUrl,
+  localPicture,
   refresh: selectFile,
   onSuccess: onSelectSuccess,
   clear: clearLocalPicture,
@@ -49,8 +49,8 @@ const onCrop = (image: Blob) => {
 const clearImage = () => {
   modelValue.value = ''
   croppedImage.value = undefined
-  croppedImageUrl.value = ''
   URL.revokeObjectURL(croppedImageUrl.value)
+  croppedImageUrl.value = ''
   clearLocalPicture()
 }
 
@@ -141,9 +141,9 @@ onSelectSuccess(file => {
         </el-alert>
         <div class="flex-1 grid place-items-center place-content-center gap-2">
           <AppImageCropper
-            :image="newPictureUrl ?? thumbImageUrl"
-            :auto-crop-on-image-loaded="newPictureUrl !== undefined"
-            :auto-crop="newPictureUrl !== undefined"
+            :image="localPicture"
+            :original="thumbImageUrl"
+            auto-crop
             class="w-64 h-64"
             @crop="onCrop"
           />

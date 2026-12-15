@@ -167,3 +167,50 @@ test('新建裁切图标、编辑换图和切换变体，刷新后仍可解码�
     await expectDecodedPng(previewImage, replacement)
   })
 })
+
+test('裁切控件按变体启用，解锁比例后只输出选框内的像素', async ({ page }) => {
+  await mockIconBackend(page)
+  await page.goto('/tests/e2e/')
+  await page.getByRole('button', { name: '新建图标', exact: true }).click()
+  const dialog = page.locator('.win-dialog')
+  const panel = dialog.getByRole('tabpanel')
+  const remove = panel.getByRole('button', { name: '删除图片' })
+  const fit = panel.getByRole('button', { name: '自适应' })
+  const preview = panel.locator('canvas.scale-to-container')
+  await expect(remove).toHaveCount(0)
+  await dialog.getByRole('tab', { name: /^已激活/ }).click()
+  await expect(remove).toBeDisabled()
+  await expect(fit).toBeDisabled()
+  await choosePng(page, panel, active)
+  await expect(remove).toBeEnabled()
+  await panel.getByText('锁定比例').click()
+
+  // 96 × 64 底图居中，初始选框贴左上角。将上边中点向下拖动半个选框。
+  const stage = panel.locator('.cropper-container')
+  const bounds = (await stage.boundingBox())!
+  const x = bounds.x + bounds.width / 2 - 16
+  const y = bounds.y + bounds.height / 2
+  await page.mouse.move(x, y - 32)
+  await page.mouse.down()
+  await page.mouse.move(x, y, { steps: 8 })
+  await page.mouse.up()
+  await expect(panel.getByText('64.00 x 32.00')).toBeVisible()
+  await panel.getByText('圆形裁切').click()
+  await expect
+    .poll(() =>
+      preview.evaluate((canvas: HTMLCanvasElement) => {
+        const ctx = canvas.getContext('2d')!
+        return [8, 32].map(y => ctx.getImageData(32, y, 1, 1).data[3])
+      }),
+    )
+    .toEqual([0, 255])
+
+  await fit.click()
+  await panel.getByText('原始尺寸').click()
+  await expect(preview).toHaveAttribute('width', '96')
+  await expect(preview).toHaveAttribute('height', '96')
+  await remove.click()
+  await expect(remove).toBeDisabled()
+  await expect(fit).toBeDisabled()
+  await expect(preview).toHaveCount(0)
+})

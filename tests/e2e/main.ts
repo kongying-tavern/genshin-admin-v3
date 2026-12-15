@@ -6,6 +6,7 @@ import Apis from '@/api/alova'
 import AppDialogProvider from '@/components/AppDialog/AppDialogProvider.vue'
 import IconManager from '@/pages/pageIconManager/IconManager.vue'
 import { useIconStore } from '@/stores/icon'
+import MarkerImage from './MarkerImage.vue'
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
 import '@/style/app.scss'
@@ -14,9 +15,10 @@ import 'element-plus/dist/index.css'
 Reflect.set(globalThis, 'Apis', Apis)
 
 const pinia = createPinia()
-createApp({ render: () => [h(IconManager), h(AppDialogProvider)] })
+const markerImage = new URLSearchParams(location.search).has('markerImage')
+createApp({ render: () => (markerImage ? h(MarkerImage) : [h(IconManager), h(AppDialogProvider)]) })
   .use(pinia)
   .use(ElementPlus, { locale: zhCn })
   .mount('#app')
 
-void useIconStore(pinia).update()
+if (!markerImage) void useIconStore(pinia).update()

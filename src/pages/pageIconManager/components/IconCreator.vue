@@ -2,10 +2,16 @@
 import type { IconVariant } from '../types'
 import type { IconVo } from '@/api/alova/globals'
 import { Check, Close } from '@element-plus/icons-vue'
-import { WinDialog, WinDialogFooter, WinDialogTabPanel, WinDialogTitleBar } from '@/components'
+import {
+  AppImageCropper,
+  WinDialog,
+  WinDialogFooter,
+  WinDialogTabPanel,
+  WinDialogTitleBar,
+} from '@/components'
 import { useIconType } from '@/hooks'
 import { useIconCreate, useIconFormRules } from '../hooks'
-import { ImageCropper } from './ImageCropper'
+import { iconCropperProps, onCropperError } from './iconCropper'
 
 const emits = defineEmits<{
   close: []
@@ -65,27 +71,6 @@ onSuccess(() => {
   emits('success')
 })
 
-/** 记录图标变更情况 */
-const handleImageLoad = ({
-  canvas,
-  isRaw,
-  variant,
-}: {
-  canvas: HTMLCanvasElement
-  isRaw: boolean
-  variant: IconVariant
-}) => {
-  if (isRaw) {
-    clearStash(variant)
-    return
-  }
-  stashIcon(variant, canvas)
-}
-
-const handleIconVariantDelete = (variant: IconVariant) => {
-  clearStash(variant)
-}
-
 const cancel = () => {
   emits('close')
 }
@@ -109,8 +94,15 @@ const cancel = () => {
           </el-form-item>
 
           <el-form-item label="类型" prop="typeIdList" style="margin-bottom: 0">
-            <el-tree-select v-model="form.typeIdList" lazy multiple collapse-tags collapse-tags-tooltip
-              :load="loadIconType" :props="typeTreeProps" />
+            <el-tree-select
+              v-model="form.typeIdList"
+              lazy
+              multiple
+              collapse-tags
+              collapse-tags-tooltip
+              :load="loadIconType"
+              :props="typeTreeProps"
+            />
           </el-form-item>
         </el-form>
       </div>
@@ -118,19 +110,35 @@ const cancel = () => {
       <div class="h-[336px] overflow-visible transition-all">
         <el-divider style="margin: 8px 0" />
         <el-tabs v-model="variant" class="custom-tabs" type="border-card">
-          <el-tab-pane v-for="tab in variantTabs" :key="tab.name" :name="tab.name"
+          <el-tab-pane
+            v-for="tab in variantTabs"
+            :key="tab.name"
+            :name="tab.name"
             :label="`${variantLabelRecord[tab.name]} ${variantStatusRecord[tab.name] ? `(${variantStatusRecord[tab.name]})` : ''}`"
-            lazy>
-            <ImageCropper :raw="tab.name === 'default' ? form.url : form.urlVariants?.[tab.name]" :variant="tab.name"
-              :disabled-delete="!stash[tab.name]" :show-preview="stash[tab.name] !== undefined" class="w-full flex-1"
-              @image-load="handleImageLoad" @delete="handleIconVariantDelete" />
+            lazy
+          >
+            <AppImageCropper
+              v-bind="iconCropperProps(tab.name, stash[tab.name] !== undefined, !stash[tab.name])"
+              :original="tab.name === 'default' ? form.url : form.urlVariants?.[tab.name]"
+              :disabled="loading"
+              class="w-full flex-1"
+              @change="stashIcon(tab.name, $event)"
+              @delete="clearStash(tab.name)"
+              @error="onCropperError"
+            />
           </el-tab-pane>
         </el-tabs>
       </div>
     </WinDialogTabPanel>
 
     <WinDialogFooter class="items-center">
-      <el-button type="primary" :icon="Check" :disabled="disabledConfirm" :loading="loading" @click="createIcon">
+      <el-button
+        type="primary"
+        :icon="Check"
+        :disabled="disabledConfirm"
+        :loading="loading"
+        @click="createIcon"
+      >
         确认
       </el-button>
       <el-button :icon="Close" :disabled="loading" @click="cancel"> 取消 </el-button>

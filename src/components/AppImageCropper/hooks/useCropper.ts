@@ -1,245 +1,158 @@
 import type { AppImageCropperProps } from '../types'
 import Konva from 'konva'
-import { clamp } from 'lodash'
-import { getObjectFitSize } from '@/utils'
-import { loadKonvaImage } from '../utils'
+import { toBlob } from '@/utils/toBlob'
+import { drawCrop } from '../utils'
+import { createCropLayer } from './createCropLayer'
 
-export interface ImageInfoHookOptions {
+interface CropperOptions {
   container: Ref<HTMLDivElement | undefined>
-  props: ToRefDestructure<Required<AppImageCropperProps>>
+  canvas: HTMLCanvasElement
+  props: AppImageCropperProps
+  keepRatio: Ref<boolean>
+  clipCircle: Ref<boolean>
+  rawSize: Ref<boolean>
   onCrop: (blob: Blob) => void
+  onChange: (canvas: HTMLCanvasElement) => void
   onError: (err: Error) => void
 }
 
-export const useCropper = (options: ImageInfoHookOptions) => {
-  const { container, props, onCrop, onError } = options
+export const useCropper = (options: CropperOptions) => {
+  const { container, canvas, props, keepRatio, clipCircle, rawSize, onCrop, onChange, onError } =
+    options
+  const source = shallowRef<{ bitmap: ImageBitmap; original: boolean }>()
+  const editable = computed(() => !!source.value && !source.value.original && !props.disabled)
+  const output = shallowRef({ w: 0, h: 0 })
+  const viewport = shallowRef({ width: 0, height: 0 })
+  let stage: Konva.Stage
+  let controller: AbortController | undefined
+  let layer: ReturnType<typeof createCropLayer> | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let revision = 0
 
-  const {
-    image: imageSource,
-    maxZoom,
-    minZoom,
-    fit,
-    cropRatio,
-    allowRotate,
-    autoCrop,
-    autoCropDebounce,
-    autoCropOnImageLoaded,
-  } = props
-
-  const _stage = shallowRef<Konva.Stage>()
-  const _layer = shallowRef<Konva.Layer>()
-  const _image = shallowRef<Konva.Image>()
-
-  const containerSize = ref({
-    w: 0,
-    h: 0,
-  })
-
-  const immediateCrop = async () => {
-    const stage = _image.value?.getStage()
-    if (!stage) return
-    const blob = (await stage.toBlob({
-      mimeType: 'image/png',
-      pixelRatio: cropRatio.value,
-    })) as Blob
-    onCrop(blob)
-    return blob
+  const cancelCrop = () => {
+    clearTimeout(timer)
+    revision++
   }
 
-  const debounceCrop = useDebounceFn(immediateCrop, autoCropDebounce)
-
-  /** @alias */
-  const crop = () => debounceCrop()
-
-  const minScale = computed(() => {
-    if (!_image.value) return 1
-    const iw = _image.value.width()
-    const ih = _image.value.height()
-    const fitType = toValue(fit)
-    const { w: cw, h: ch } = toValue(containerSize)
-    const { radio } = getObjectFitSize(fitType, cw, ch, iw, ih)
-    return minZoom.value === undefined ? radio : Math.max(radio, minZoom.value)
-  })
-
-  const maxScale = computed(() => {
-    if (!_image.value || maxZoom.value === undefined) return 1
-    return Math.max(minScale.value, 2 ** maxZoom.value)
-  })
-
-  const _getBouondingPosition = (_image: Konva.Image, pos: { x: number; y: number }) => {
-    const _stage = _image.getStage()
-    if (!_stage) return pos
-    const { width: cw, height: ch } = _stage.size()
-    const { width: rectW, height: rectH } = _image.getClientRect()
-    return {
-      x: rectW < cw ? cw / 2 : clamp(pos.x, -0.5 * rectW + cw, 0.5 * rectW),
-      y: rectH < ch ? ch / 2 : clamp(pos.y, -0.5 * rectH + ch, 0.5 * rectH),
-    }
-  }
-
-  const _attachDragController = (_image: Konva.Image) => {
-    _image.dragBoundFunc(pos => _getBouondingPosition(_image, pos))
-    _image.on('dragend', () => autoCrop.value && crop())
-  }
-
-  const _attachZoomController = (_image: Konva.Image) => {
-    const _stage = _image.getStage()
-    if (!_stage) return
-    _stage.on('wheel', ev => {
-      const currentScale = _image.scaleX()
-      const newScale = clamp(
-        currentScale * (1 - ev.evt.deltaY / 1000),
-        minScale.value,
-        maxScale.value,
-      )
-
-      const { width: cw, height: ch } = _stage.size()
-      const { width: rectW, height: rectH, x: imgX, y: imgY } = _image.getClientRect()
-
-      const center = {
-        x: cw / 2,
-        y: ch / 2,
-      }
-
-      // 计算中心点坐标到图片的相对距离
-      const relative = {
-        x: (center.x - imgX) / rectW,
-        y: (center.y - imgY) / rectH,
-      }
-
-      // 计算缩放后尺寸
-      const scaleSize = {
-        w: newScale * (rectW / currentScale),
-        h: newScale * (rectH / currentScale),
-      }
-
-      // 计算缩放后中心点位置
-      const position = {
-        x: center.x - scaleSize.w * relative.x + scaleSize.w / 2,
-        y: center.y - scaleSize.h * relative.y + scaleSize.h / 2,
-      }
-
-      _image
-        .scale({
-          x: newScale,
-          y: newScale,
-        })
-        .position(_getBouondingPosition(_image, position))
-      autoCrop.value && crop()
-    })
-  }
-
-  const _attachRotateController = (_image: Konva.Image) => {
-    const _stage = _image.getStage()
-    if (!_stage) return
-    let tween: Konva.Tween | null = null
-    _image.on('click', () => {
-      if (tween || !allowRotate.value) return
-      const { width: cw, height: ch } = _stage.size()
-      const ro = _image.rotation() + 90
-      tween = new Konva.Tween({
-        node: _image,
-        x: cw / 2,
-        y: ch / 2,
-        scaleX: minScale.value,
-        scaleY: minScale.value,
-        rotation: Math.trunc(ro / 90) * 90,
-        duration: 0.15,
-        easing: Konva.Easings.EaseOut,
-      }).play()
-      tween.onFinish = () => {
-        tween?.destroy()
-        tween = null
-        autoCrop.value && crop()
-      }
-    })
-  }
-
-  const _resetImagePosition = (image?: Konva.Image) => {
-    if (!image) return
-    const layer = image.getLayer()
-    if (!layer) return
-    const { width: cw, height: ch } = layer.size()
-    const { width, height } = image.size()
-    const scale = minScale.value
-    image
-      .offset({ x: width / 2, y: height / 2 })
-      .scale({ x: scale, y: scale })
-      .position({ x: cw / 2, y: ch / 2 })
-      .setDraggable(true)
-  }
-
-  const _loadImage = async (imageURL?: string) => {
-    _image.value?.remove()
-    if (!imageURL) return
+  const crop = async () => {
+    if (!editable.value || !output.value.w) return
+    cancelCrop()
+    const current = revision
     try {
-      const image = await loadKonvaImage(imageURL)
-      if (!image) throw new Error('无法加载文件')
-
-      _image.value = image
-
-      if (!_layer.value) throw new Error('无法获取图层实例')
-
-      _layer.value.add(image)
-
-      _resetImagePosition(image)
-
-      autoCropOnImageLoaded.value && crop()
-      _attachDragController(image)
-      _attachZoomController(image)
-      _attachRotateController(image)
+      const blob = await toBlob(canvas)
+      if (current !== revision || !editable.value) return
+      onCrop(blob)
+      return blob
     } catch (err) {
-      onError(
-        err instanceof Error ? err : new Error(err instanceof Event ? 'internal error' : `${err}`),
-      )
+      if (current === revision) onError(err as Error)
     }
   }
 
-  onMounted(async () => {
-    if (!container.value) return
-    const stage = new Konva.Stage({
-      container: container.value,
-    })
-    const layer = new Konva.Layer()
-    stage.add(layer)
-    _stage.value = stage
-    _layer.value = layer
+  const scheduleCrop = () => {
+    cancelCrop()
+    if (editable.value) timer = setTimeout(crop, props.autoCropDebounce ?? 200)
+  }
+
+  const load = async (src?: string | Blob, original = false) => {
+    controller?.abort()
+    cancelCrop()
+    if (!src || original || props.image) source.value = undefined
+    if (!src) return
+    controller = new AbortController()
+    const { signal } = controller
+    try {
+      const blob =
+        typeof src === 'string' ? await fetch(src, { signal }).then(res => res.blob()) : src
+      const bitmap = await createImageBitmap(blob)
+      // 解码不支持 AbortSignal，换图或卸载后直接释放过期结果。
+      if (signal.aborted) {
+        bitmap.close()
+        return
+      }
+      source.value = { bitmap, original }
+    } catch (err) {
+      if (!signal.aborted) onError(err as Error)
+    }
+  }
+
+  watch(
+    [() => props.image || props.original, () => !props.image],
+    ([src, original]) => {
+      void load(src, original)
+    },
+    { immediate: true },
+  )
+
+  watch(source, (value, _, onCleanup) => {
+    if (value) onCleanup(() => value.bitmap.close())
   })
 
-  onUnmounted(() => {
-    _stage.value?.destroy()
+  const resize = () => {
+    const { clientWidth: width, clientHeight: height } = container.value!
+    // 隐藏的页签保留选区与待上传画布。
+    if (!width || !height || (width === viewport.value.width && height === viewport.value.height))
+      return
+    stage.size({ width, height })
+    viewport.value = { width, height }
+  }
+
+  onMounted(() => {
+    stage = new Konva.Stage({ container: container.value! })
+    resize()
+  })
+  useResizeObserver(container, resize)
+  onBeforeUnmount(() => {
+    controller?.abort()
+    cancelCrop()
+    layer?.destroy()
+    stage.destroy()
   })
 
-  useResizeObserver(
-    container,
-    ([
-      {
-        contentRect: { width: cw, height: ch },
-      },
-    ]) => {
-      if (cw <= 0 || ch <= 0) return
-      containerSize.value = { w: cw, h: ch }
-      _stage.value?.size({ width: cw, height: ch })
-      const image = toValue(_image)
-      if (!image) return
-      _resetImagePosition(image)
-      autoCrop.value && crop()
+  watch(
+    [source, viewport, () => props.adjustable, () => props.fit],
+    ([value, size], [previous, oldSize]) => {
+      cancelCrop()
+      layer?.destroy()
+      layer = undefined
+      output.value = { w: 0, h: 0 }
+      if (!value || !size.width) return
+      const { bitmap, original } = value
+      layer = createCropLayer(stage, bitmap, props, keepRatio, (image, rect, finished) => {
+        if (original) return
+        const box = rect?.getClientRect() ?? { x: 0, y: 0, ...size }
+        const ratio = props.cropRatio ?? 1
+        const { dw, dh } = drawCrop(
+          canvas,
+          image,
+          box,
+          {
+            width: props.outputSize ?? size.width * ratio,
+            height: props.outputSize ?? size.height * ratio,
+          },
+          rawSize.value,
+          clipCircle.value,
+        )
+        if (output.value.w !== dw || output.value.h !== dh) output.value = { w: dw, h: dh }
+        if (finished && props.autoCrop) scheduleCrop()
+      })
+      layer.setEditable(editable.value)
+      layer.draw()
+      if (original) return
+      if (value !== previous || !oldSize.width) {
+        onChange(canvas)
+        if (props.autoCropOnImageLoaded) scheduleCrop()
+      } else if (props.autoCrop) scheduleCrop()
     },
   )
 
-  watch(imageSource, _loadImage, { immediate: true })
-
-  watch(fit, () => {
-    _resetImagePosition(_image.value)
-    autoCrop.value && crop()
+  watch(editable, enabled => {
+    layer?.setEditable(enabled)
+    if (!enabled) cancelCrop()
   })
+  watch(keepRatio, keep => layer?.setKeepRatio(keep))
+  watch([rawSize, clipCircle, () => props.outputSize, () => props.cropRatio], () =>
+    layer?.draw(true),
+  )
 
-  return {
-    stage: _stage,
-    layer: _layer,
-    image: _image,
-    minScale,
-    maxScale,
-    crop,
-  }
+  return { editable, output, crop, load, autoFit: () => layer?.autoFit() }
 }
