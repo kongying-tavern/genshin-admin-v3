@@ -83,11 +83,6 @@ const insertChar = async (char: string, newline = false) => {
   await addonInputRef.value?.focus()
   textarea.setSelectionRange(start, end)
 }
-
-// ==================== 自适应 textarea 行高 ====================
-const textareaContainerRef = ref<HTMLElement>()
-const { height } = useElementSize(textareaContainerRef)
-const textareaRows = computed(() => Math.floor((height.value - 20) / 21))
 </script>
 
 <template>
@@ -133,17 +128,14 @@ const textareaRows = computed(() => Math.floor((height.value - 20) / 21))
             </el-button>
           </el-button-group>
         </div>
-        <div ref="textareaContainerRef" class="flex-1">
-          <el-input
-            ref="addonInputRef"
-            v-model="internalBind"
-            class="marker-description-input"
-            type="textarea"
-            resize="none"
-            :rows="textareaRows"
-            @blur="updateSelectionState"
-          />
-        </div>
+        <el-input
+          ref="addonInputRef"
+          v-model="internalBind"
+          class="marker-description-input expanded"
+          type="textarea"
+          resize="none"
+          @blur="updateSelectionState"
+        />
       </div>
     </AddonTeleporter>
   </div>
@@ -152,5 +144,13 @@ const textareaRows = computed(() => Math.floor((height.value - 20) / 21))
 <style scoped>
 .marker-description-input {
   font-family: var(--app-font-marker-description, ui-sans-serif, system-ui, sans-serif);
+
+  &.expanded {
+    flex: 1;
+    min-height: 0;
+    :deep(.el-textarea__inner) {
+      height: 100%;
+    }
+  }
 }
 </style>
