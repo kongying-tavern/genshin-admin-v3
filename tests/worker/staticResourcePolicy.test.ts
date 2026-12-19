@@ -209,18 +209,23 @@ describe('静态资源日志', () => {
       id: expect.any(String),
       type: 'request',
       channel: 'log',
-      args: ['error', 'icons put-error Error'],
+      args: ['error', 'icons put-error 写入缓存失败（Error）'],
     })
   })
 
-  it('跳过没有请求窗口的日志，窗口关闭或投递失败时静默结束', async () => {
+  it('窗口投递失败时在服务线程输出脱敏错误，忽略无法投递的普通日志', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {})
     const get = vi.fn<Clients['get']>().mockResolvedValue(undefined)
     await logStaticResource({ get }, '', 'fonts', 'network', 200)
     expect(get).not.toHaveBeenCalled()
     await logStaticResource({ get }, 'closed-window', 'fonts', 'network', 200)
     get.mockRejectedValue(new Error('窗口已关闭'))
-    await expect(
-      logStaticResource({ get }, 'closed-window', 'fonts', 'network', 200),
-    ).resolves.toBeUndefined()
+    await logStaticResource({ get }, 'closed-window', 'fonts', 'network', 200)
+    const error = new DOMException('图片 ?token=placeholder', 'QuotaExceededError')
+    await logStaticResource({ get }, 'closed-window', 'fonts', 'put-error', error)
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      '[服务线程]',
+      'fonts put-error 写入缓存失败（QuotaExceededError，请检查站点存储配额和可用空间）',
+    )
   })
 })

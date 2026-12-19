@@ -195,21 +195,21 @@ export const createStaticResourceCache = ({
     try {
       response = await fetchResource(request)
     } catch (error) {
-      log('fetch-error', error)
       if (
-        cached
-        && !request.signal.aborted
-        && !(
-          (error instanceof Error || error instanceof DOMException)
-          && error.name === 'AbortError'
-        )
-        && canUseStaleResponse(cached)
+        request.signal.aborted
+        || ((error instanceof Error || error instanceof DOMException)
+          && error.name === 'AbortError')
       ) {
+        log('cancelled')
+      } else if (cached && canUseStaleResponse(cached)) {
         if (fromLegacy) store(cached)
-        log('stale', cached.status)
+        log('stale', error)
         return cached
+      } else {
+        log('fetch-error', error)
       }
-      throw error
+      // 让调用方仍收到网络失败，同时避免把拒绝的 Promise 直接交给 respondWith。
+      return Response.error()
     }
 
     log('network', response.status)

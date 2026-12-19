@@ -3,7 +3,8 @@ import {
   TILE_BYPASS_PROBE,
 } from '@/packages/map/src/utils/tileServiceWorkerProtocol'
 import { normalizeTileBase, parseTileUrl } from '@/packages/map/src/utils/tileUrl'
-import { logStaticResource } from './utils/service-worker-logger'
+import type { StaticResourceOperation } from './utils/service-worker-logger'
+import { describeServiceWorkerError, logStaticResource } from './utils/service-worker-logger'
 import { isStaticCacheClearRequest } from './utils/static-cache-clear-protocol'
 import type { StaticCacheClearResult } from './utils/static-cache-clear-protocol'
 import { isObsoleteStaticCache } from './utils/static-cache-name'
@@ -49,10 +50,13 @@ globalThis.addEventListener('activate', event => {
         const results = await Promise.allSettled(names.map(name => storage.delete(name)))
         const deleted = results.filter(result => result.status === 'fulfilled' && result.value)
         const failed = results.filter(result => result.status === 'rejected')
+        for (const { reason } of failed) {
+          console.warn('[服务线程] 激活时删除旧缓存库失败', describeServiceWorkerError(reason))
+        }
         // oxlint-disable-next-line eslint/no-console
         console.info(`[服务线程] 激活，清理旧缓存库 ${deleted.length} 个，失败 ${failed.length} 个`)
-      } catch {
-        console.warn('[服务线程] 激活时无法列举缓存库')
+      } catch (error) {
+        console.warn('[服务线程] 激活时无法列举缓存库', describeServiceWorkerError(error))
       } finally {
         await globalThis.clients.claim()
       }
@@ -70,12 +74,16 @@ globalThis.addEventListener('message', event => {
   const port = ports[0]
   if (!port || !isStaticCacheClearRequest(data)) return
   event.waitUntil(
-    resourceCache
-      .clear(data.name)
-      .catch(() => false)
-      .then(ok => {
-        port.postMessage({ ok } satisfies StaticCacheClearResult)
-      }),
+    (async () => {
+      let ok = false
+      try {
+        ok = await resourceCache.clear(data.name)
+        if (!ok) console.warn('[服务线程] 跳过清理，不属于当前应用和作用域的静态资源缓存库')
+      } catch (error) {
+        console.warn('[服务线程] 清理静态资源缓存失败', describeServiceWorkerError(error))
+      }
+      port.postMessage({ ok } satisfies StaticCacheClearResult)
+    })(),
   )
 })
 
@@ -89,13 +97,14 @@ globalThis.addEventListener('fetch', event => {
   const resource = classifyStaticRequest(request, url, origin, apiBase)
   if (!resource) return
 
+  const log = (operation: StaticResourceOperation, detail?: unknown) => {
+    const delivery = logStaticResource(globalThis.clients, clientId, resource, operation, detail)
+    if (clientId) event.waitUntil(delivery)
+  }
   event.respondWith(
-    resourceCache.respond(event, resource, url, (operation, detail) => {
-      if (clientId) {
-        event.waitUntil(
-          logStaticResource(globalThis.clients, clientId, resource, operation, detail),
-        )
-      }
+    resourceCache.respond(event, resource, url, log).catch(error => {
+      log('response-error', error)
+      return Response.error()
     }),
   )
 })

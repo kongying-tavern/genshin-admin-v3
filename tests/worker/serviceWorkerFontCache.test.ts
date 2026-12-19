@@ -79,6 +79,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   cacheEntries.clear()
   Object.values(storage).forEach(mock => mock.mockReset())
   fetchResource.mockReset()
@@ -207,6 +208,41 @@ describe('Service Worker 直通和诊断', () => {
     expect(storage.open).toHaveBeenCalledWith(icons)
     expect(cacheEntries.get(icons)?.put).toHaveBeenCalledWith(request, expect.any(Response))
   })
+
+  it.each(['drawing-worker', ''])(
+    '无可接收日志的窗口时在服务线程记录回源失败（%s）',
+    async clientId => {
+      const postMessage = vi.fn()
+      getClient.mockResolvedValue({ type: 'worker', postMessage } as unknown as Client)
+      fetchResource.mockRejectedValueOnce(new TypeError('Failed to fetch ' + iconUrl))
+      const work = requestResource(new Request(iconUrl), clientId)
+
+      expect((await work.response()).type).toBe('error')
+      await work.done()
+      expect(postMessage).not.toHaveBeenCalled()
+      expect(console.error).toHaveBeenCalledExactlyOnceWith(
+        '[服务线程]',
+        'icons fetch-error 回源失败（TypeError，请在网络面板检查连接、跨域策略和代理设置）',
+      )
+      expect(storage.open).not.toHaveBeenCalled()
+    },
+  )
+
+  it('意外的响应处理异常也保留网络失败，不向 respondWith 传递拒绝的 Promise', async () => {
+    const response = asset('图标')
+    Object.defineProperty(response, 'headers', {
+      get: () => {
+        throw new Error(iconUrl)
+      },
+    })
+    fetchResource.mockResolvedValueOnce(response)
+    const work = requestResource(new Request(iconUrl))
+    expect((await work.response()).type).toBe('error')
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      '[服务线程]',
+      'icons response-error 处理资源响应失败（Error）',
+    )
+  })
 })
 
 describe('Service Worker 静态资源缓存', () => {
@@ -256,6 +292,10 @@ describe('Service Worker 静态资源缓存', () => {
       await expect(response.text()).resolves.toBe('字体')
       await work.done()
       expect(fetchResource).toHaveBeenCalledExactlyOnceWith(request)
+      expect(console.error).toHaveBeenCalledExactlyOnceWith(
+        '[服务线程]',
+        expect.stringContaining(`fonts ${operation}-error`),
+      )
     },
   )
 
@@ -304,18 +344,32 @@ describe('Service Worker 静态资源缓存', () => {
   })
 
   it('普通请求离线时可复用过期副本，强制刷新和取消请求保留网络失败', async () => {
+    const postMessage = vi.fn()
+    getClient.mockResolvedValue({ type: 'window', postMessage } as unknown as Client)
     const request = new Request(iconUrl)
     await store(icons, request, asset('旧图标', 'image/png', { 'Cache-Control': 'max-age=0' }))
     const offline = new TypeError('网络异常')
     fetchResource.mockRejectedValue(offline)
 
-    await expect((await requestResource(request).response()).text()).resolves.toBe('旧图标')
-    await expect(
-      requestResource(new Request(iconUrl, { cache: 'reload' })).response(),
-    ).rejects.toBe(offline)
+    const stale = requestResource(request, 'first')
+    await expect((await stale.response()).text()).resolves.toBe('旧图标')
+    const refresh = requestResource(new Request(iconUrl, { cache: 'reload' }), 'first')
+    expect((await refresh.response()).type).toBe('error')
     const aborted = new DOMException('请求已取消', 'AbortError')
     fetchResource.mockRejectedValueOnce(aborted)
-    await expect(requestResource(request).response()).rejects.toBe(aborted)
+    const cancel = requestResource(request, 'first')
+    expect((await cancel.response()).type).toBe('error')
+    const signal = AbortSignal.abort()
+    const cancelledBySignal = requestResource(new Request(iconUrl, { signal }), 'first')
+    expect((await cancelledBySignal.response()).type).toBe('error')
+    await Promise.all([stale.done(), refresh.done(), cancel.done(), cancelledBySignal.done()])
+    expect(postMessage.mock.calls.map(([message]) => message.args)).toEqual([
+      ['info', expect.stringContaining('已使用过期缓存')],
+      ['error', expect.stringContaining('icons fetch-error 回源失败（TypeError')],
+      ['info', 'icons cancelled 请求已取消'],
+      ['info', 'icons cancelled 请求已取消'],
+    ])
+    expect(console.error).not.toHaveBeenCalled()
   })
 
   it.each(['no-cache', 'max-age=0, must-revalidate'])('%s 要求离线时仍重新验证', async control => {
@@ -324,7 +378,7 @@ describe('Service Worker 静态资源缓存', () => {
     const offline = new TypeError('网络异常')
     fetchResource.mockRejectedValueOnce(offline)
 
-    await expect(requestResource(request).response()).rejects.toBe(offline)
+    expect((await requestResource(request).response()).type).toBe('error')
   })
 
   it.each([403, 404, 500])('原样返回服务器的 %s 响应', async status => {
@@ -341,6 +395,10 @@ describe('Service Worker 静态资源缓存', () => {
     expect(response.status).toBe(status)
     await expect(response.text()).resolves.toBe('错误详情')
     await work.done()
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      '[服务线程]',
+      `icons network 回源返回 HTTP ${status}`,
+    )
     expect(cache.delete).toHaveBeenCalledTimes(status === 500 ? 0 : 1)
   })
 })
@@ -404,13 +462,32 @@ describe('Service Worker 升级和手动清理', () => {
   })
 
   it.each(['keys', 'delete'] as const)('激活时 %s 失败仍接管页面', async operation => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await storage.open(fonts.replace('v=4', 'v=3'))
-    storage[operation].mockRejectedValueOnce(new Error('缓存异常'))
+    storage[operation].mockRejectedValueOnce(new DOMException(iconUrl, 'SecurityError'))
     const work = lifetime()
 
     handleActivate(work)
     await work.done()
     expect(claim).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      operation === 'keys'
+        ? '[服务线程] 激活时无法列举缓存库'
+        : '[服务线程] 激活时删除旧缓存库失败',
+      'SecurityError，请检查浏览器的站点权限',
+    )
+  })
+
+  it('手动清理失败时报告脱敏原因，向请求端返回失败', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    storage.delete.mockRejectedValueOnce(new DOMException(iconUrl, 'TimeoutError'))
+    const work = clear(icons)
+    await work.done()
+    expect(work.postMessage).toHaveBeenCalledExactlyOnceWith({ ok: false })
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[服务线程] 清理静态资源缓存失败',
+      'TimeoutError，操作超时',
+    )
   })
 
   it('清理时等待在途写入，过滤 v3 条目并拒绝迟到的回填', async () => {
