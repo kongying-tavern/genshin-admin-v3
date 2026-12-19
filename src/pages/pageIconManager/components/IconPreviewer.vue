@@ -5,6 +5,7 @@ import dayjs from 'dayjs'
 import { useFetchHook, useGlobalDialog } from '@/hooks'
 import { useIconStore } from '@/stores'
 import { formatByteSize } from '@/utils'
+import { useIconMeta } from '../hooks/useIconMeta'
 import IconDeleteConfirm from './IconDeleteConfirm.vue'
 import IconEditor from './IconEditor.vue'
 
@@ -60,26 +61,6 @@ watch(
   },
 )
 
-const {
-  state,
-  isLoading,
-  execute: refreshIconMeta,
-} = useAsyncState<{ url?: string; size?: number[]; byteLength?: number }>(
-  async () => {
-    if (!icon.value?.url) return {}
-    const res = await fetch(icon.value.url)
-    const blob = await res.blob()
-    const bmp = await createImageBitmap(blob)
-    return {
-      url: icon.value.url,
-      byteLength: blob.size,
-      size: [bmp.width, bmp.height],
-    }
-  },
-  {},
-  { immediate: false },
-)
-
 onSuccess(userInfos =>
   userInfos.forEach(userInfo => {
     userCache.value[userInfo.id!] = userInfo
@@ -96,14 +77,11 @@ const toggleVariant = (name: string, bool: boolean) => {
   else previewVariant.value = ''
 }
 
-watch(
-  () => icon.value,
-  () => {
-    refreshIconMeta()
-    previewVariant.value = ''
-  },
-  { immediate: true },
-)
+watch(icon, () => {
+  previewVariant.value = ''
+})
+
+const { src, meta, error, isLoading } = useIconMeta(icon, previewVariant)
 
 // ==================== 修改图标 ====================
 const showIconEditor = () => {
@@ -173,7 +151,7 @@ const variants = computed(() => {
           变体: {{ vatiantLabelRecord[previewVariant] }}
         </el-tag>
         <img
-          :src="previewVariant ? icon.urlVariants?.[previewVariant] : icon.url"
+          :src="src"
           class="hover:bg-[var(--el-color-primary)] max-w-full max-h-full object-contain"
           crossorigin=""
           draggable="false"
@@ -206,18 +184,13 @@ const variants = computed(() => {
 
           <el-form-item label="分辨率" class="margin-bottom-0">
             <el-text v-if="isLoading" type="warning"> 加载中... </el-text>
-            <el-text v-else-if="!state.size" type="danger"> 加载失败 </el-text>
-            <el-text v-else>
-              {{ `${state.size[0]} x ${state.size[1]}` }}
-            </el-text>
+            <el-text v-else-if="!meta" type="danger">{{ error || '缺少图标地址' }}</el-text>
+            <el-text v-else>{{ meta.dimensions }}</el-text>
           </el-form-item>
 
           <el-form-item label="文件大小" class="margin-bottom-0">
             <el-text v-if="isLoading" type="warning"> 加载中... </el-text>
-            <el-text v-else-if="!state.byteLength" type="danger"> 加载失败 </el-text>
-            <el-text v-else>
-              {{ formatByteSize(state.byteLength ?? 0) }}
-            </el-text>
+            <el-text v-else>{{ meta ? formatByteSize(meta.byteLength) : '—' }}</el-text>
           </el-form-item>
 
           <el-form-item label="描述" class="margin-bottom-0">

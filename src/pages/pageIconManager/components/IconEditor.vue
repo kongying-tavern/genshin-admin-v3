@@ -11,6 +11,7 @@ import {
   WinDialogTitleBar,
 } from '@/components'
 import { useIconType } from '@/hooks'
+import { iconUrl } from '@/utils/assetUrl'
 import { useIconFormRules, useIconUpdate } from '../hooks'
 import { iconCropperProps, onCropperError } from './iconCropper'
 
@@ -155,7 +156,7 @@ const cancel = () => {
                   !form.urlVariants?.[tab.name] || stash[tab.name] === null,
                 )
               "
-              :original="tab.name === 'default' ? form.url : form.urlVariants?.[tab.name]"
+              :original="iconUrl(form, tab.name)"
               :disabled="loading"
               class="w-full flex-1"
               @change="stashIcon(tab.name, $event)"

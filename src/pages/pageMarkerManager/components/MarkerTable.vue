@@ -6,6 +6,7 @@ import { useGlobalDialog } from '@/hooks'
 import { HIDDEN_FLAG_NAME_MAP } from '@/shared'
 import { useAreaStore, useItemStore } from '@/stores'
 import { refreshTimeFormatter } from '@/utils'
+import { assetUrl } from '@/utils/assetUrl'
 
 defineProps<{
   markerList: MarkerVo[]
@@ -76,9 +77,9 @@ const getItemAreaNames = ({ itemList = [] }: MarkerVo) => {
       <el-table-column prop="picture" label="图片" class-name="compact" :width="53">
         <template #default="{ row }">
           <el-image
-            :src="row.picture"
+            :src="assetUrl(row.picture)"
             :z-index="5000"
-            :preview-src-list="[row.picture]"
+            :preview-src-list="[assetUrl(row.picture)]"
             style="width: 52px; height: 52px"
             preview-teleported
           >

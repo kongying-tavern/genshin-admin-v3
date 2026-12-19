@@ -7,6 +7,7 @@ import { useRefreshTime } from '@/hooks'
 import { HIDDEN_FLAG_OPTIONS, ICON_STYLE_META_MAP, SPECIALFLAG_OPTIONS } from '@/shared'
 import { useAccessStore, useAreaStore, useIconStore, useItemTypeStore } from '@/stores'
 import { lengthCheck, requireCheck } from '@/utils'
+import { iconUrl } from '@/utils/assetUrl'
 import { useSpecialFlag } from '../hooks'
 
 const props = defineProps<{
@@ -90,7 +91,7 @@ const iconList = computed(() =>
   iconStore.iconList.map(icon => ({
     label: icon.tag ?? '',
     value: icon.id,
-    url: icon.url,
+    url: iconUrl(icon),
   })),
 )
 
@@ -236,7 +237,7 @@ defineExpose({
           <div class="w-8 h-8 relative" :class="`icon-type-${formData.iconStyleType}`">
             <img
               class="w-8 h-8 object-contain overflow-hidden absolute left-0 top-0"
-              :src="iconStore.idMap.get(formData.iconId)?.url"
+              :src="iconUrl(iconStore.idMap.get(formData.iconId))"
               draggable="false"
               crossorigin=""
             />
@@ -244,7 +245,7 @@ defineExpose({
           <div class="w-8 h-8 relative is-markered" :class="`icon-type-${formData.iconStyleType}`">
             <img
               class="w-8 h-8 object-contain overflow-hidden absolute left-0 top-0"
-              :src="iconStore.idMap.get(formData.iconId)?.url"
+              :src="iconUrl(iconStore.idMap.get(formData.iconId))"
               draggable="false"
               crossorigin=""
             />

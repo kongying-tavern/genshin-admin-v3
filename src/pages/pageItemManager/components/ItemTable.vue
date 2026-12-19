@@ -5,6 +5,7 @@ import { AppRowImage } from '@/components'
 import { HiddenFlagEnum, ICON_STYLE_META_MAP } from '@/shared'
 import { useAreaStore, useIconStore, useItemTypeStore } from '@/stores'
 import { refreshTimeFormatter, timeFormatter } from '@/utils'
+import { iconUrl } from '@/utils/assetUrl'
 
 defineProps<{
   loading: boolean
@@ -73,7 +74,7 @@ const proxySelectionChange = (selections: ItemVo[]) => {
 
       <el-table-column label="图标" width="60">
         <template #default="{ row }">
-          <AppRowImage :src="iconStore.idMap.get(row.iconId ?? -1)?.url" />
+          <AppRowImage :src="iconUrl(iconStore.idMap.get(row.iconId ?? -1))" />
         </template>
       </el-table-column>
 

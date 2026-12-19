@@ -7,6 +7,7 @@ import db from '@/database'
 import { useFetchHook } from '@/hooks'
 import { HIDDEN_FLAG_OPTIONS } from '@/shared'
 import { useAccessStore, useIconStore } from '@/stores'
+import { iconUrl } from '@/utils/assetUrl'
 import { ItemTypeManager } from '../definitions'
 
 defineProps<{
@@ -89,7 +90,7 @@ defineExpose({
 
     <el-form-item v-if="manager instanceof ItemTypeManager" label="图标" prop="iconId">
       <div class="w-full grid grid-cols-[32px,1fr] gap-2">
-        <AppRowImage :src="iconStore.idMap.get(modelValue.iconId ?? -1)?.url" />
+        <AppRowImage :src="iconUrl(iconStore.idMap.get(modelValue.iconId ?? -1))" />
         <el-select-v2
           v-model="modelValue.iconId"
           filterable
@@ -102,7 +103,12 @@ defineExpose({
         >
           <template #default="{ item }">
             <div class="flex items-center gap-2">
-              <img :src="item.url" class="w-6 h-6 object-contain" crossorigin="" loading="lazy" />
+              <img
+                :src="iconUrl(item)"
+                class="w-6 h-6 object-contain"
+                crossorigin=""
+                loading="lazy"
+              />
               <span>{{ item.label }}</span>
             </div>
           </template>

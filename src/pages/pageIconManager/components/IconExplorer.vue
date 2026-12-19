@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { IconVo } from '@/api/alova/globals.js'
 import { AppVirtualTable } from '@/components/AppVirtualTable'
+import { iconUrl } from '@/utils/assetUrl'
 import { ICON_DRAG_TYPE } from '../types'
 import IconImage from './IconImage.vue'
 
@@ -53,7 +54,7 @@ const startDrag = (event: DragEvent, id?: number) => {
           @dragstart="startDrag($event, icon.id)"
           @dragend="emit('dragEnd')"
         >
-          <IconImage :url="icon.url" alt="" />
+          <IconImage :url="iconUrl(icon)" alt="" />
           <span class="item-label">
             {{ icon.tag }}
           </span>

@@ -7,6 +7,7 @@ import { useUserPopover } from '@/hooks'
 import { HIDDEN_FLAG_NAME_MAP } from '@/shared'
 import { useIconStore } from '@/stores'
 import { timeFormatter } from '@/utils'
+import { iconUrl } from '@/utils/assetUrl'
 
 const props = defineProps<{
   data: T[]
@@ -61,7 +62,7 @@ const { IDENTIFICATION_SYMBOL, triggerRef, userData, trigger, close } = useUserP
 
       <el-table-column label="图标" prop="iconId" :width="60">
         <template #default="{ row }">
-          <AppRowImage :src="iconStore.idMap.get(row.iconId ?? -1)?.url" />
+          <AppRowImage :src="iconUrl(iconStore.idMap.get(row.iconId ?? -1))" />
         </template>
       </el-table-column>
 

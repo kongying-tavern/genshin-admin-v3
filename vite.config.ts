@@ -8,6 +8,7 @@ import AutoImport from 'unplugin-auto-import/vite'
 import UnoCSS from 'unocss/vite'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { assetProxy } from './plugins/asset-proxy.ts'
 import {
   appVersion,
   areaTagEditor,
@@ -34,10 +35,9 @@ export default defineConfig(async configEnv => {
       }
     : {}
 
-  const tileProxyBase =
-    configEnv.command === 'serve' && !configEnv.isPreview && ENV.VITE_ASSETS_BASE
-      ? '/__tile_proxy'
-      : ''
+  const devServer = configEnv.command === 'serve' && !configEnv.isPreview
+  const assetProxyBase = devServer ? '/__asset_proxy' : ''
+  const tileProxyBase = devServer && ENV.VITE_ASSETS_BASE ? '/__tile_proxy' : ''
   const tileCookie = tileProxyBase && ENV.TILE_PROXY_COOKIE?.trim()
   const tileProxy: Record<string, ProxyOptions> = {}
   if (tileProxyBase) {
@@ -136,6 +136,7 @@ export default defineConfig(async configEnv => {
 
       'import.meta.env.APP_VERSION': JSON.stringify(VERSION),
       'import.meta.env.APP_BUILD_ID': JSON.stringify(BUILD_ID),
+      'import.meta.env.ASSET_PROXY_BASE': JSON.stringify(assetProxyBase),
       'import.meta.env.TILE_PROXY_BASE': JSON.stringify(tileProxyBase),
       'import.meta.env.TILE_PROXY_FIXED_COOKIE': Boolean(tileCookie),
     },
@@ -144,7 +145,7 @@ export default defineConfig(async configEnv => {
       host: '0.0.0.0',
       port: 9000,
       cors: true,
-      proxy: { ...tileProxy, ...proxy },
+      proxy: { ...assetProxy(assetProxyBase, ENV.VITE_ASSETS_BASE), ...tileProxy, ...proxy },
     },
 
     preview: {

@@ -4,13 +4,16 @@ import { useLoggerWorker } from '@/hooks/useWorkerLogger'
 import { getDigest } from '@/utils/getDigest'
 import { getObjectFitSize } from '@/utils/getObjectFitSize'
 import { limitPromiseAll } from '@/utils/limitPromiseAll'
+import { loadIconImage } from '@/utils/loadIconImage'
 import UnknownIcon from '/icons/unknown.webp?inline'
 
 declare const globalThis: DedicatedWorkerGlobalScope
 
 const cacheDb = new CacheDexie()
 
-const CACHE_VERSION = 1
+// 旧版会把请求失败时的占位图永久写入图集。
+const CACHE_VERSION = 2
+const FAILURE_SAMPLE_LIMIT = 5
 
 export interface WorkerInput {
   /** 需要被渲染的图标列表 */
@@ -50,18 +53,11 @@ const calculateGrid = (length: number) => {
   }
 }
 
-/** 将图片加载为 `ImageBitmap` */
-const loadImage = async (src: string) => {
-  return fetch(src, { mode: 'cors', method: 'GET' })
-    .then(res => res.blob())
-    .then(blob => createImageBitmap(blob))
-}
-
 /** 核心渲染逻辑 */
 const render = async (params: WorkerInput, logger: Logger): Promise<WorkerSuccessOutput> => {
   const { iconList, size = 64, gap = 2, maxRequests = 10 } = params
 
-  logger.info('渲染图标列表', { iconList })
+  logger.info('渲染图标列表', { count: iconList.length })
 
   if (!Number.isInteger(size) || size < 0)
     throw new Error('图标尺寸必须为大于 0 的整数。此外，出于渲染效果的考虑，不建议尺寸小于 32。')
@@ -80,16 +76,12 @@ const render = async (params: WorkerInput, logger: Logger): Promise<WorkerSucces
       const cacheIconSprite = await cacheDb.iconSprite.get(digest)
       if (!cacheIconSprite || cacheIconSprite.version !== CACHE_VERSION) {
         // 缓存不存在或版本不匹配，清空旧缓存
-        await cacheDb.iconSprite.clear().catch(() => {})
-        logger.warn('没有可用的图标预渲染纹理缓存')
+        await cacheDb.iconSprite.clear()
         return
       }
       return cacheIconSprite
     } catch (err) {
-      // 数据库操作失败（如 reopen），不清空缓存
-      logger.warn(
-        err instanceof Error ? err.message : `Can't get icon cache cause: ${JSON.stringify(err)}`,
-      )
+      logger.warn('读取或清理图标缓存失败，将重新绘制', err instanceof Error ? err.name : 'Error')
     }
   })()
 
@@ -99,7 +91,8 @@ const render = async (params: WorkerInput, logger: Logger): Promise<WorkerSucces
   }
 
   // 备用图片
-  const fallbackImage = await loadImage(UnknownIcon)
+  const fallback = await loadIconImage(UnknownIcon)
+  if (!fallback.image) throw new Error(`备用图标加载失败（${fallback.reason}）`)
 
   // ==================== url 去重 ====================
 
@@ -124,24 +117,22 @@ const render = async (params: WorkerInput, logger: Logger): Promise<WorkerSucces
 
   const fallbackRenderObject: RenderObject = {
     ids: [],
-    image: fallbackImage,
+    image: fallback.image,
   }
+  const failures = new Map<string, number[]>()
 
   logger.info('请求图片...')
   const renderList = await limitPromiseAll(
     fetchList,
     async ({ ids, url }) => {
-      try {
-        const image = await loadImage(url)
-        return {
-          image,
-          ids,
-        } satisfies RenderObject
-      } catch {
-        // 对于请求失败的图标使用 fallback 图片所在的位置
-        fallbackRenderObject.ids.push(...ids)
-        return null
-      }
+      const { image, reason } = await loadIconImage(url)
+      if (image) return { image, ids }
+
+      // 同一资源可能被多个图标引用，所有失败项共享一个占位图。
+      fallbackRenderObject.ids.push(...ids)
+      if (!failures.has(reason)) failures.set(reason, [])
+      failures.get(reason)!.push(...ids)
+      return null
     },
     {
       maxRequests,
@@ -149,7 +140,16 @@ const render = async (params: WorkerInput, logger: Logger): Promise<WorkerSucces
     },
   )
 
-  logger.info('检测重复图片...')
+  if (failures.size) {
+    logger.warn(
+      `${fallbackRenderObject.ids.length} 个图标加载失败，已使用占位图，本次图集不写入缓存`,
+      [...failures].slice(0, FAILURE_SAMPLE_LIMIT).map(([reason, ids]) => ({
+        reason,
+        count: ids.length,
+        ids: ids.slice(0, FAILURE_SAMPLE_LIMIT),
+      })),
+    )
+  }
 
   // ==================== 绘制矩阵 ====================
 
@@ -174,6 +174,7 @@ const render = async (params: WorkerInput, logger: Logger): Promise<WorkerSucces
       image.height,
     )
     ctx.drawImage(image, sx, sy, sw, sh, x + dx, y + dy, dw, dh)
+    image.close()
     positionList.push({
       ids,
       pos: [x, y],
@@ -183,12 +184,16 @@ const render = async (params: WorkerInput, logger: Logger): Promise<WorkerSucces
   const texture = await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()
   logger.info('绘制结果', { byteLength: texture.byteLength })
 
-  await cacheDb.iconSprite.put({
-    version: CACHE_VERSION,
-    digest,
-    positionList,
-    texture,
-  })
+  if (!failures.size) {
+    try {
+      await cacheDb.iconSprite.put({ version: CACHE_VERSION, digest, positionList, texture })
+    } catch (err) {
+      logger.warn(
+        '写入图标缓存失败，继续使用已绘制的图集',
+        err instanceof Error ? err.name : 'Error',
+      )
+    }
+  }
 
   return {
     digest,

@@ -86,6 +86,12 @@ pnpm check:env --mode stage --command preview
 
 `check:env` 默认按开发服务校验 `development`，`--command build` 默认使用 `production`。`--mode` 可覆盖模式。检查覆盖未知键、必填项以及 Vite 加载后的值格式，失败时退出码为 `1`。
 
+### 本地图片代理
+
+`pnpm dev` 自动通过同源的 `/__asset_proxy/` 读取 `VITE_ASSETS_BASE` 下的 `icons/` 和 `images/` 图片，支持接口返回的绝对地址和这两个目录的相对路径。图集、管理页预览、裁切和点位图片共用此规则。只有旧版默认图标的相对 `images/` 地址返回 404 时，才会再请求 `icons/<图标 ID>.png`。图标变体和点位图片不按 ID 回退。
+
+代理只接受 GET 和 HEAD，去除本地 Cookie 和认证头，不使用瓦片凭据，不向本地写入远端 Cookie。表单和接口保留原始地址，预览与构建不启用图片代理。若仍出现占位图，可在「图标渲染」日志查看失败原因和示例 ID。修复后刷新页面即可重试，含下载失败占位图的图集不会持久化。[请求地址](./src/utils/assetUrl.ts) · [开发代理](./plugins/asset-proxy.ts) · [Service Worker 诊断](./docs/architecture/service-worker.md)
+
 ### 本地瓦片代理
 
 `pnpm dev` 会把同源的 `/__tile_proxy/tiles_…` 请求转发到 `VITE_ASSETS_BASE`，浏览器可直接读取响应。默认情况下，普通用户匿名获取公共瓦片，Beta 用户携带浏览器 Cookie 获取瓦片，并按当前用户 ID 在 OPFS 中缓存。

@@ -1,4 +1,5 @@
 import { useFetchHook } from '@/hooks'
+import { assetUrl } from '@/utils/assetUrl'
 
 export const useMarkerPicture = (picture: Ref<string | undefined>) => {
   const thumbImage = shallowRef<Blob>()
@@ -12,10 +13,11 @@ export const useMarkerPicture = (picture: Ref<string | undefined>) => {
     shallow: true,
     initialValue: undefined,
     onRequest: async () => {
-      const pictureUrl = picture.value
+      thumbImage.value = undefined
+      const pictureUrl = assetUrl(picture.value)
       if (!pictureUrl || pictureUrl.toLowerCase().startsWith('blob:')) return
 
-      const { protocol, pathname } = new URL(pictureUrl)
+      const { protocol, pathname } = new URL(pictureUrl, location.origin)
 
       if (!['http:', 'https:'].includes(protocol)) throw new Error(`协议 "${protocol}" 不支持`)
 
@@ -26,11 +28,9 @@ export const useMarkerPicture = (picture: Ref<string | undefined>) => {
         throw new Error(`路径 "${pathname}" 未包含可解析的文件名`)
 
       // 加载缩略图
-      const thumb = await fetch(pictureUrl, { mode: 'cors' })
-        .then(r => r.blob())
-        .catch(() => undefined)
-
-      return thumb
+      const response = await fetch(pictureUrl, { mode: 'cors' })
+      if (!response.ok) throw new Error(`点位图片请求失败（HTTP ${response.status}）`)
+      return response.blob()
     },
   })
 

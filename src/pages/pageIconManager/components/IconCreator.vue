@@ -10,6 +10,7 @@ import {
   WinDialogTitleBar,
 } from '@/components'
 import { useIconType } from '@/hooks'
+import { iconUrl } from '@/utils/assetUrl'
 import { useIconCreate, useIconFormRules } from '../hooks'
 import { iconCropperProps, onCropperError } from './iconCropper'
 
@@ -119,7 +120,7 @@ const cancel = () => {
           >
             <AppImageCropper
               v-bind="iconCropperProps(tab.name, stash[tab.name] !== undefined, !stash[tab.name])"
-              :original="tab.name === 'default' ? form.url : form.urlVariants?.[tab.name]"
+              :original="iconUrl(form, tab.name)"
               :disabled="loading"
               class="w-full flex-1"
               @change="stashIcon(tab.name, $event)"

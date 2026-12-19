@@ -54,6 +54,8 @@ const createPlugins = (): Plugin[] => [
 
 /** `@/` 指向 `src/` */
 const alias = [
+  // Vitest 在 Windows 上会把 Worker 导入的 /icons/... 当成盘符根目录下的文件。
+  { find: /^\/icons\//, replacement: `${path.resolve(import.meta.dirname, 'public/icons')}/` },
   {
     find: /^@\//,
     replacement: `${path.resolve(import.meta.dirname, 'src')}/`,

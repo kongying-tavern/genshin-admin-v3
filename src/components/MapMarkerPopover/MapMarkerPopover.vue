@@ -17,6 +17,7 @@ import {
   usePreferenceStore,
 } from '@/stores'
 import { useMapEntitySync } from '@/stores/mapEntitySync'
+import { assetUrl } from '@/utils/assetUrl'
 import Apis from '@/api/alova'
 import { MapAffix } from '../MapAffix'
 import { MarkerPanel } from './components'
@@ -261,8 +262,8 @@ const hasMapMission = computed(() => Boolean(mapStateStore.mission))
         <template v-if="markerDetails" #picture>
           <div v-if="markerDetails.picture" class="w-[256px] h-[256px] overflow-hidden p-2">
             <el-image
-              :src="markerDetails.picture"
-              :preview-src-list="[markerDetails.picture]"
+              :src="assetUrl(markerDetails.picture)"
+              :preview-src-list="[assetUrl(markerDetails.picture)]"
               preview-teleported
               fit="contain"
               style="width: 100%; height: 100%; border-radius: 4px"

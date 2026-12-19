@@ -38,6 +38,9 @@ interface ImportMetaEnv {
   /** 资源服务器地址 */
   readonly VITE_ASSETS_BASE: string
 
+  /** 仅 Vite 开发服务启用的同源图片代理 */
+  readonly ASSET_PROXY_BASE?: string
+
   /** 本地开发服务器的同源瓦片代理路径 */
   readonly TILE_PROXY_BASE?: string
 

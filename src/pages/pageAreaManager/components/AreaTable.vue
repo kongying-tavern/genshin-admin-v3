@@ -4,6 +4,7 @@ import { AppRowImage, AppUserPopover } from '@/components'
 import { useUserPopover } from '@/hooks'
 import { useIconStore } from '@/stores'
 import { timeFormatter } from '@/utils'
+import { iconUrl } from '@/utils/assetUrl'
 
 const props = defineProps<{
   areaList: AreaVo[]
@@ -57,7 +58,7 @@ const typeAssert = (row: unknown) => row as AreaVo
 
       <el-table-column label="图标" :width="60">
         <template #default="{ row }">
-          <AppRowImage :src="iconStore.idMap.get(row.iconId ?? -1)?.url" />
+          <AppRowImage :src="iconUrl(iconStore.idMap.get(row.iconId ?? -1))" />
         </template>
       </el-table-column>
 

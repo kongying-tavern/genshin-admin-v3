@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { MarkerVo } from '@/api/alova/globals.js'
+import { assetUrl } from '@/utils/assetUrl'
 import DifferCoord from './DifferCoord.vue'
 import DifferExtra from './DifferExtra.vue'
 import DifferHiddenFlag from './DifferHiddenFlag.vue'
@@ -83,7 +84,10 @@ const difference = computed(() => {
         :auto-collapse="autoCollapse"
         :is-different="difference.has('picture')"
       >
-        <DifferImage :current="newContent.picture" :history="oldContent.picture" />
+        <DifferImage
+          :current="assetUrl(newContent.picture)"
+          :history="assetUrl(oldContent.picture)"
+        />
       </HistoryDifferItem>
 
       <HistoryDifferItem

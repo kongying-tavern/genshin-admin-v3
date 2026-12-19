@@ -6,6 +6,7 @@ import { cloneDeep } from 'lodash'
 import { AppIconTagRenderer, AppItemSelecter } from '@/components'
 import { HIDDEN_FLAG_OPTIONS } from '@/shared'
 import { useAccessStore, useIconStore } from '@/stores'
+import { iconUrl } from '@/utils/assetUrl'
 import { useIconOptions } from '../hooks'
 
 const props = defineProps<{
@@ -148,7 +149,7 @@ defineExpose({
                 :title="item.label"
               >
                 <img
-                  :src="item.url"
+                  :src="iconUrl(item)"
                   class="w-6 h-6 flex-shrink-0 object-contain"
                   crossorigin=""
                   loading="lazy"

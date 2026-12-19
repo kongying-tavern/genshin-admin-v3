@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { useGlobalDialog } from '@/hooks/useGlobalDialog'
 import { useAccessStore } from '@/stores/access'
 import { useIconStore } from '@/stores/icon'
+import { iconUrl } from '@/utils/assetUrl'
 import { messageFrom } from '@/utils/messageFrom'
 import IconCategorySidebar from './components/IconCategorySidebar.vue'
 import IconCreator from './components/IconCreator.vue'
@@ -21,6 +22,10 @@ const previewIconId = shallowRef<number>()
 const previewIcon = computed(() => {
   if (!previewIconId.value) return
   return iconStore.idMap.get(previewIconId.value)
+})
+const originalLink = computed(() => {
+  const icon = previewIcon.value
+  return icon?.url && URL.canParse(icon.url) ? icon.url : iconUrl(icon)
 })
 
 const manager = useTemplateRef<HTMLDivElement>('manager')
@@ -245,7 +250,7 @@ const openIconCreator = () => {
         <el-text size="small" truncated>
           图标原始地址：
           <a
-            :href="previewIcon.url"
+            :href="originalLink"
             target="_blank"
             rel="noopener"
             class="hover:underline underline-offset-4"
