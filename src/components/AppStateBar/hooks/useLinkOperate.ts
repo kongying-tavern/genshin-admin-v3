@@ -1,17 +1,26 @@
 import type { ModifyLinkOptions } from '../components/MarkerLink'
+import type { LinkActionEnum } from '@/shared'
 import { useMapStateStore } from '@/stores'
+import { linkPairKey } from '../components/MarkerLink/shared'
 
-/**
- * 正在编辑的关联项
- * - key 表示的意义
- * `${minMarkerId}-${maxMarkerId}-${linkAction}`
- */
+/** 正在编辑的关联项，同一对端点以最后一次手动编辑为准。 */
 const modifyLinks = ref(new Map<string, ModifyLinkOptions>())
 
 export const useLinkOperate = () => {
   const mapStateStore = useMapStateStore()
 
   const { isEnable, isProcessing, update } = mapStateStore.subscribeMission('markerLink', () => [])
+
+  const addLink = (fromId: number, toId: number, linkAction: LinkActionEnum) => {
+    if (!isProcessing.value) return
+    modifyLinks.value.set(linkPairKey(fromId, toId), {
+      id: `temp-${crypto.randomUUID()}`,
+      isDelete: false,
+      isMerge: false,
+      isTemp: true,
+      raw: { fromId, toId, linkAction },
+    })
+  }
 
   /** 删除关联 */
   const deleteLink = (linkKey: string, options: ModifyLinkOptions) => {
@@ -44,6 +53,7 @@ export const useLinkOperate = () => {
 
   return {
     modifyLinks,
+    addLink,
     deleteLink,
     extractLink,
     revestLink,

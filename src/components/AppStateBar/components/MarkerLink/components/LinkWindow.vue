@@ -47,6 +47,7 @@ const showDelete = defineModel<boolean>('showDelete', {
 
 <template>
   <div
+    :inert="loading"
     class="w-full h-full overflow-hidden grid grid-cols-[1fr_auto_1fr] grid-rows-[auto_1fr_auto] justify-items-center text-sm"
   >
     <div class="w-full h-full col-span-3 grid grid-cols-[1fr_auto_1fr] place-items-center">

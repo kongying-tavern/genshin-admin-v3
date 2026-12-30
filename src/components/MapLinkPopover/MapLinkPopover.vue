@@ -7,6 +7,7 @@ import { GSLinkLayer } from '@/packages/map'
 import { LINK_ACTION_NAME_MAP, LINK_CONFIG_MAP } from '@/shared'
 import { useMapStateStore, useMarkerLinkStore } from '@/stores'
 import { useLinkOperate } from '../AppStateBar'
+import { linkPairKey } from '../AppStateBar/components/MarkerLink/shared'
 import { MapAffix } from '../MapAffix'
 import { LinkDeleteConfirm } from './components'
 
@@ -24,21 +25,15 @@ const focusedMeta = computed(() => {
   if (!focusedIds?.size || focusedIds.size > 1) return
   const first = markerLinkStore.idMap.get(Number([...focusedIds][0]))
   if (!first) return
-  const { fromId = -1, toId = -1, linkAction } = first
-  const linkKey = `${Math.min(fromId, toId)}-${Math.max(fromId, toId)}-${linkAction!}`
   return {
     link: first,
-    linkKey,
-    isReverse: fromId > toId,
+    linkKey: linkPairKey(first.fromId!, first.toId!),
   }
 })
 
 const isEditing = computed(() => {
   if (!focusedMeta.value) return false
-  const { linkKey, isReverse } = focusedMeta.value
-  const editingInfo = modifyLinks.value.get(linkKey)
-  if (!editingInfo) return false
-  return isReverse === editingInfo.isReverse
+  return modifyLinks.value.has(focusedMeta.value.linkKey)
 })
 
 const isEditDisabled = computed(() => {
@@ -46,7 +41,7 @@ const isEditDisabled = computed(() => {
 })
 
 const isDeleteDisabled = computed(() => {
-  return !isEnable || isProcessing.value
+  return !isEnable.value || isProcessing.value
 })
 
 const color = computed(() => {
@@ -83,12 +78,11 @@ const copyGroupId = async () => {
 
 const editLink = () => {
   if (!focusedMeta.value || isEditDisabled.value) return
-  const { link, linkKey, isReverse } = focusedMeta.value
+  const { link, linkKey } = focusedMeta.value
   extractLink(linkKey, {
     id: `${link.id}`,
     isDelete: false,
     isMerge: false,
-    isReverse,
     raw: link,
   })
 }

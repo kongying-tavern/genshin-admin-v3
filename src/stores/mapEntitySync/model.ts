@@ -21,6 +21,8 @@ export interface EntityRow {
   revision: number
   entity?: MapEntities[MapResource]
   deleted?: true
+  /** 同一对点位重新关联时会复用边 ID，但一定会分配新组。 */
+  deletedGroupId?: string
   pending?: true
   fromArchive?: true
   removedOnline?: true
@@ -115,7 +117,12 @@ export const acceptEntity = (
   incoming: MapEntities[MapResource],
   revision: number | undefined,
 ) =>
-  !previous?.deleted
+  (!previous?.deleted
+    || (previous.resource === 'markerLink'
+      && revision !== undefined
+      && 'groupId' in incoming
+      && !!incoming.groupId
+      && previous.deletedGroupId !== incoming.groupId))
   && (revision === undefined || (previous?.revision ?? 0) <= revision)
   && Number.isSafeInteger(incoming.version ?? 0)
   && (incoming.version ?? 0) >= 0

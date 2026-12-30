@@ -99,6 +99,9 @@ declare namespace WebSocketAPI {
      */
     MarkerLinked: [WSMarkerLinkData]
 
+    /** 删除点位关联，负载为受影响的组和点位 */
+    MarkerLinkageDeleted: [WSMarkerLinkData]
+
     /**
      * 点位关联压缩数据刷新
      */

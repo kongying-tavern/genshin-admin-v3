@@ -15,6 +15,18 @@ interface LinkChange {
   groups: string[]
   markers: number[]
   deleted?: number[]
+  createdGroup?: string
+}
+
+const LINK_SYNC_WAIT_MS = 8_000
+
+const indexGroupsByMarker = (links: Iterable<MarkerLinkageVo>) => {
+  const result = new Map<number, string>()
+  for (const { fromId, toId, groupId } of links) {
+    result.set(fromId!, groupId!)
+    result.set(toId!, groupId!)
+  }
+  return result
 }
 
 const endpoints = (links: Iterable<MarkerLinkageVo>) => {
@@ -37,7 +49,8 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
   )
   const markerLinkList = computed(() => [...idMap.value.values()])
   const total = computed(() => markerLinkList.value.length)
-  const updateVersion = computed(() => sync.projection.revisions.markerLink)
+  // 点位二进制快照可能晚于关联表发布。绘制和编辑以实际回读的边为准。
+  const groupIdByMarker = computed(() => indexGroupsByMarker(markerLinkList.value))
   const groupIdMap = computed(() => {
     const groups = new Map<string, MarkerLinkageVo[]>()
     for (const link of markerLinkList.value) {
@@ -48,24 +61,48 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
     return groups
   })
 
+  // 点位和关联表可能先后更新，两边记录的旧组都应纳入回读。
+  const affectedGroups = (change?: LinkChange) => {
+    const { marker, markerLink } = sync.projection.entities
+    const groups = new Set(change?.groups.filter(Boolean))
+    for (const id of change?.markers ?? []) {
+      const previous = groupIdByMarker.value.get(id)
+      if (previous) groups.add(previous)
+      const group = marker.get(id)?.linkageId
+      if (group) groups.add(group)
+    }
+    for (const id of change?.deleted ?? []) {
+      const group = markerLink.get(id)?.groupId
+      if (group) groups.add(group)
+    }
+    return groups
+  }
+
+  // 服务端按提交列表替换旧组，不能用缺少原组的预览覆盖尚未回读的关联。
+  const isPreviewReady = (links: MarkerLinkageVo[]) => {
+    const { state, pending } = sync.projection
+    const resource = state.resources.markerLink
+    if (!resource?.baseline) return false
+    if (!resource.pendingRanges?.length) return true
+    for (const id of endpoints(links)) {
+      const group = groupIdByMarker.value.get(id)
+      if (pending.marker.has(id) || (group && resource.pendingRanges.includes(group))) return false
+    }
+    return true
+  }
+
   const createBatch = async (
     session: Session,
     change?: LinkChange,
     observer?: DetailReadObserver,
   ) => {
-    const { state, entities } = await sync.refresh(session)
-    const groups = new Set(change?.groups.filter(Boolean))
-    for (const id of change?.markers ?? []) {
-      const group = entities.marker.get(id)?.linkageId
-      if (group) groups.add(group)
-    }
-    for (const id of change?.deleted ?? []) {
-      const group = entities.markerLink.get(id)?.groupId
-      if (group) groups.add(group)
-    }
-    const full = !groups.size
+    const { state, entities, pending } = await sync.refresh(session)
+    const groups = affectedGroups(change)
+    const full = !groups.size || !state.resources.markerLink?.baseline
     observer?.start()
     const updates = await fetchLinkGroups(full ? undefined : [...groups])
+    if (change?.createdGroup && !updates.some(link => link.groupId === change.createdGroup))
+      throw new Error('尚未读到新创建的关联组')
     const notifiedIds = new Set(change?.markers)
     const details: MarkerWithUsers = { markers: [], users: {} }
     const resolvedIds = new Set<number>()
@@ -73,21 +110,20 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
     let oldEdges = edgesBefore.filter(link => full || groups.has(link.groupId!))
     if (change || state.resources.markerLink?.baseline) {
       for (let round = 0; ; round++) {
-        const expected = new Map<number, string>()
-        for (const link of updates) {
-          expected.set(link.fromId!, link.groupId!)
-          expected.set(link.toId!, link.groupId!)
-        }
-        const affected = new Set([...endpoints(oldEdges), ...endpoints(updates), ...notifiedIds])
+        const expected = indexGroupsByMarker(updates)
+        const affected = new Set([...endpoints(oldEdges), ...expected.keys(), ...notifiedIds])
         const ids = [...affected].filter(id => {
           if (resolvedIds.has(id)) return false
           const marker = entities.marker.get(id)
           return marker
-            ? (marker.linkageId || undefined) !== expected.get(id)
-            : notifiedIds.has(id) && !state.resources.marker?.baseline
+            ? pending.marker.has(id) || (marker.linkageId || undefined) !== expected.get(id)
+            : notifiedIds.has(id) && expected.has(id)
         })
+        sync.assertCurrent(session)
         const read = await fetchMarkersWithUsersByIds(ids)
-        if (checkDetails(read.markers, ids).length) throw new Error('关联端点尚待核对')
+        // 推送可能早于点位入库，也可能包含当前账号不可见的端点。
+        if (checkDetails(read.markers, ids).some(id => entities.marker.has(id)))
+          throw new Error('关联端点尚待核对')
         for (const id of ids) resolvedIds.add(id)
         details.markers.push(...read.markers)
         Object.assign(details.users, read.users)
@@ -109,22 +145,29 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
         }
         if (round >= 3) throw new Error('关联组持续变化，等待整表核对')
         for (const group of extra) groups.add(group)
+        sync.assertCurrent(session)
         updates.push(...(await fetchLinkGroups(extra)))
         oldEdges = edgesBefore.filter(link => groups.has(link.groupId!))
       }
     }
-    const newIds = new Set(updates.map(({ id }) => id!))
+    const newGroups = new Map(updates.map(({ id, groupId }) => [id!, groupId!]))
     const pendingDeletes = state.resources.markerLink?.pendingDeletes ?? []
-    const confirmedDeletes = new Set([
+    const checkedDeletes = new Set([
       ...(change?.deleted ?? []),
       ...pendingDeletes.filter(
-        id => full || groups.has(entities.markerLink.get(id)?.groupId ?? ''),
+        id => full || newGroups.has(id) || groups.has(entities.markerLink.get(id)?.groupId ?? ''),
       ),
     ])
-    if ([...confirmedDeletes].some(id => newIds.has(id)))
-      throw new Error('关联回读仍包含已删除的边')
+    const confirmedDeleteIds: number[] = []
+    // 旧边删除后立即重建时，回读可能已经返回同 ID 的新组。
+    for (const id of checkedDeletes) {
+      const group = newGroups.get(id)
+      if (!group) confirmedDeleteIds.push(id)
+      else if (group === entities.markerLink.get(id)?.groupId)
+        throw new Error('关联回读仍包含已删除的边')
+    }
     observer?.received()
-    const deletes = oldEdges.flatMap(({ id }) => (newIds.has(id!) ? [] : [id!]))
+    const deletes = oldEdges.flatMap(({ id }) => (newGroups.has(id!) ? [] : [id!]))
     return {
       input: {
         revision: state.revision,
@@ -133,14 +176,14 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
           markerLink: {
             updates,
             deletes,
-            confirmedDeleteIds: [...confirmedDeletes],
+            confirmedDeleteIds,
             state: full
               ? { baseline: true, checkedAt: Date.now(), pendingRanges: [], pendingDeletes: [] }
               : {
                   pendingRanges:
                     state.resources.markerLink?.pendingRanges?.filter(group => !groups.has(group))
                     ?? [],
-                  pendingDeletes: pendingDeletes.filter(id => !confirmedDeletes.has(id)),
+                  pendingDeletes: pendingDeletes.filter(id => !checkedDeletes.has(id)),
                 },
           },
           marker: { updates: details.markers },
@@ -204,32 +247,46 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
 
   const trackLinkChange = async (session: Session, change: LinkChange) => {
     const { entities } = await sync.refresh(session)
-    const groups = new Set(change.groups)
-    for (const id of change.markers) {
-      const group = entities.marker.get(id)?.linkageId
-      if (group) groups.add(group)
-    }
+    const groups = affectedGroups(change)
+    // 推送可能先于删除回执到达。已换组的 ID 不能再按旧回执标记删除。
+    const deleted = change.deleted?.filter(id => {
+      const group = entities.markerLink.get(id)?.groupId
+      return !group || change.groups.includes(group)
+    })
     const edges = [...entities.markerLink.values()].filter(link => groups.has(link.groupId!))
     const markers = new Set([...change.markers, ...endpoints(edges)])
     await sync.commit(session, {
       batches: {
         markerLink: {
-          invalidations: [...new Set([...edges.map(({ id }) => id!), ...(change.deleted ?? [])])],
+          invalidations: [...new Set([...edges.map(({ id }) => id!), ...(deleted ?? [])])],
           markRanges: groups.size ? [...groups] : ['*'],
-          markDeletes: change.deleted,
+          markDeletes: deleted,
         },
         marker: { invalidations: [...markers] },
       },
     })
+    return { ...change, groups: [...groups], deleted }
   }
 
-  const afterMutation = (session: Session, change: LinkChange) => {
-    void trackLinkChange(session, change)
-      .then(() => sync.enqueue(session, () => readLinkChange(session, change)))
+  const afterMutation = async (session: Session, change: LinkChange) => {
+    // 写入已确认。等待本地发布，回读异常只重试查询，不能让用户重复提交。
+    const published = trackLinkChange(session, change)
+      .then(tracked => sync.enqueue(session, () => readLinkChange(session, tracked)))
+      .then(() => true)
       .catch(cause => {
         sync.reportError(session, cause)
-        if (sync.isCurrent(session)) void manager.update()
+        if (sync.isCurrent(session)) void manager.update({ isFull: true })
+        return false
       })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<boolean>(resolve => {
+      timer = setTimeout(() => resolve(false), LINK_SYNC_WAIT_MS)
+    })
+    try {
+      return await Promise.race([published, timeout])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   const linkMarker = async (links: MarkerLinkageVo[], deleteLinks: MarkerLinkageVo[] = []) => {
@@ -237,18 +294,21 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
     const session = sync.current()
     const affected = [...links, ...deleteLinks]
     const markers = [...endpoints(affected)]
-    const groups = new Set(affected.flatMap(link => (link.groupId ? [link.groupId] : [])))
-    for (const id of markers) {
-      const group = sync.projection.entities.marker.get(id)?.linkageId
-      if (group) groups.add(group)
-    }
+    const groups = affectedGroups({
+      markers,
+      groups: affected.flatMap(link => (link.groupId ? [link.groupId] : [])),
+    })
     const { data: group } = await Apis.marker_link.linkMarker({
       data: links.map(({ fromId, toId, linkAction, path }) => ({ fromId, toId, linkAction, path })),
     })
     if (!group) throw new Error('服务器未返回新关联组 ID')
     groups.add(group)
-    afterMutation(session, { groups: [...groups], markers })
-    return group
+    const published = await afterMutation(session, {
+      groups: [...groups],
+      markers,
+      createdGroup: group,
+    })
+    return { group, syncing: !published }
   }
 
   const deleteMarkerLinkage = async (ids: number[]) => {
@@ -264,8 +324,8 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
       ]),
     ]
     const markers = [...new Set([...(data.markers ?? []), ...endpoints(oldEdges)])]
-    afterMutation(session, { groups, markers, deleted: ids })
-    return data
+    const published = await afterMutation(session, { groups, markers, deleted: ids })
+    return { ...data, syncing: !published }
   }
 
   return {
@@ -273,8 +333,9 @@ export const useMarkerLinkStore = defineStore('global-marker-link', () => {
     idMap,
     markerLinkList,
     total,
-    updateVersion,
+    groupIdByMarker,
     groupIdMap,
+    isPreviewReady,
     linkMarker,
     deleteMarkerLinkage,
     readLinkChange,

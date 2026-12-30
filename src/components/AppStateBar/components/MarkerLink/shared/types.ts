@@ -6,8 +6,6 @@ export interface ModifyLinkOptions {
   id: string
   /** 原始数据 */
   raw: MarkerLinkageVo
-  /** 是否反向 */
-  isReverse: boolean
   /** 是否为删除项 */
   isDelete: boolean
   /** 是否来自合并项 */

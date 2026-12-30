@@ -182,18 +182,6 @@ export interface GSMarkerInfo extends MarkerVo {
   }
 }
 
-/** 点位关联 - 渲染单位 */
-export interface MLRenderUnit {
-  /** 关联唯一标识 */
-  key: string
-  /** 源点位 id */
-  source: number
-  /** 目标点位 id */
-  target: number
-  /** 关联类型标识 */
-  type: string
-}
-
 /** 包含元信息的点位关联对象 */
 export interface MarkerLinkMission extends MarkerLinkageVo {
   meta: {
@@ -221,6 +209,7 @@ export type Mission = MapToSchema<MissionTypeMap>
 export interface TempMarkerTypeMap {
   focus: GSMarkerInfo[]
   markerLink: MarkerVo[]
+  markerLinkSelection: MarkerVo[]
   markerDragging: GSMarkerInfo[]
 }
 

@@ -17,14 +17,21 @@ export const useLinkCreate = () => {
     onSuccess: () => void,
   ) => {
     if (loading.value || !accessStore.get('MARKER_LINK')) return
-    const request = Symbol()
-    pending.value = request
     const deleteLinks = [...modifyLinks.values()]
       .filter(group => group.isDelete)
       .map(group => group.raw)
+    if (!markerLinkStore.isPreviewReady([...links, ...deleteLinks])) {
+      if (!markerLinkStore.updateLoading) void markerLinkStore.update({ isFull: true })
+      ElMessage.warning('正在加载原有关联，请核对预览后再保存')
+      return
+    }
 
+    const request = Symbol()
+    pending.value = request
+    let syncing: boolean
     try {
-      await markerLinkStore.linkMarker(links, deleteLinks)
+      const result = await markerLinkStore.linkMarker(links, deleteLinks)
+      syncing = result.syncing
     } catch (error) {
       if (pending.value === request) {
         pending.value = undefined
@@ -34,7 +41,8 @@ export const useLinkCreate = () => {
     }
     if (pending.value !== request) return
     pending.value = undefined
-    ElMessage.success({ message: '关联操作成功' })
+    if (syncing) ElMessage.warning('关联已保存，地图仍在同步，请勿重复提交')
+    else ElMessage.success({ message: '关联操作成功' })
     onSuccess()
   }
 

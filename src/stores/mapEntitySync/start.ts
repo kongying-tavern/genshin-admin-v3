@@ -237,22 +237,6 @@ export function startMapEntitySync() {
     event => [event.id],
   )
 
-  const linkEvents = batchSocketEvents<SocketPush & WebSocketAPI.WSMarkerLinkData>(
-    'linkage',
-    link.update,
-    (session, event) => link.trackLinkChange(session, event),
-    async (session, events, observer, dispatched) => {
-      const change = {
-        groups: [...new Set(events.flatMap(event => event.groups))],
-        markers: [...new Set(events.flatMap(event => event.markers))],
-      }
-      const { markers, user } = await link.readLinkChange(session, change, observer)
-      if (!sync.isCurrent(session)) return
-      appEvent.emit('MarkerLinked', markers, user)
-      for (const entry of events) dispatched(entry)
-    },
-  )
-
   const deleteEntity = (resource: 'marker' | 'item', id: number, metadata?: DiagnosticMessage) => {
     if (!isEntityId(id)) {
       markProcessingFailure(metadata)
@@ -340,18 +324,37 @@ export function startMapEntitySync() {
     else markProcessingFailure(metadata)
   })
   ipc.onWithMetadata('ItemDeleted', (metadata, id) => deleteEntity('item', id, metadata))
-  ipc.onWithMetadata('MarkerLinked', (metadata, payload) => {
-    if (!payload || !Array.isArray(payload.groups) || !Array.isArray(payload.markers)) {
-      markProcessingFailure(metadata)
-      if (sync.scope && socket.hasCurrentCredentials) void link.update()
-      return
-    }
-    linkEvents({
-      groups: payload.groups.filter(group => typeof group === 'string' && group.length > 0),
-      markers: payload.markers.filter(isEntityId),
-      metadata,
+  // 新增和删除分开合批，避免把同一轮删除涉及的点位写进新增通知。
+  for (const event of ['MarkerLinked', 'MarkerLinkageDeleted'] as const) {
+    const linkEvents = batchSocketEvents<SocketPush & WebSocketAPI.WSMarkerLinkData>(
+      'linkage',
+      link.update,
+      (session, entry) => link.trackLinkChange(session, entry),
+      async (session, events, observer, dispatched) => {
+        const change = {
+          groups: [...new Set(events.flatMap(entry => entry.groups))],
+          markers: [...new Set(events.flatMap(entry => entry.markers))],
+        }
+        const { markers, user } = await link.readLinkChange(session, change, observer)
+        if (!sync.isCurrent(session)) return
+        if (event === 'MarkerLinked') appEvent.emit(event, markers, user)
+        else appEvent.emit(event, change)
+        for (const entry of events) dispatched(entry)
+      },
+    )
+    ipc.onWithMetadata(event, (metadata, payload) => {
+      if (!payload || !Array.isArray(payload.groups) || !Array.isArray(payload.markers)) {
+        markProcessingFailure(metadata)
+        if (sync.scope && socket.hasCurrentCredentials) void link.update()
+        return
+      }
+      linkEvents({
+        groups: payload.groups.filter(group => typeof group === 'string' && group.length > 0),
+        markers: payload.markers.filter(isEntityId),
+        metadata,
+      })
     })
-  })
+  }
 
   const recheck = async (online = false) => {
     if (!sync.scope || !sync.online) return

@@ -13,6 +13,7 @@ export const SOCKET_EVENT_LABELS: Record<WebSocketAPI.WSEventType, string> = {
   MarkerTweaked: '点位批量更新',
   MarkerBinaryPurged: '点位数据库更新',
   MarkerLinked: '关联新增',
+  MarkerLinkageDeleted: '关联删除',
   MarkerLinkageBinaryPurged: '关联数据库更新',
   NoticeAdded: '公告新增',
   NoticeUpdated: '公告更新',
@@ -22,6 +23,14 @@ export const SOCKET_EVENT_LABELS: Record<WebSocketAPI.WSEventType, string> = {
 const isId = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value)
 const isIdList = (value: unknown): value is number[] => Array.isArray(value) && value.every(isId)
+const isLinkChange = (data: unknown) =>
+  !!data
+  && typeof data === 'object'
+  && 'markers' in data
+  && isIdList(data.markers)
+  && 'groups' in data
+  && Array.isArray(data.groups)
+  && data.groups.every(group => typeof group === 'string')
 
 const validators: Partial<Record<WebSocketAPI.WSEventType, (data: unknown) => boolean>> = {
   ItemAdded: isId,
@@ -31,14 +40,8 @@ const validators: Partial<Record<WebSocketAPI.WSEventType, (data: unknown) => bo
   MarkerUpdated: isId,
   MarkerDeleted: isId,
   MarkerTweaked: isIdList,
-  MarkerLinked: data =>
-    !!data
-    && typeof data === 'object'
-    && 'markers' in data
-    && isIdList(data.markers)
-    && 'groups' in data
-    && Array.isArray(data.groups)
-    && data.groups.every(group => typeof group === 'string'),
+  MarkerLinked: isLinkChange,
+  MarkerLinkageDeleted: isLinkChange,
   NoticeAdded: isId,
   NoticeUpdated: isId,
   NoticeDeleted: isId,

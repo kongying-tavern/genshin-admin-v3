@@ -3,6 +3,7 @@ import type { DetailReadObserver } from '@/stores/mapEntitySync/model'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, reactive, ref } from 'vue'
+import { parseSocketEvent } from '@/api/ws/events'
 import { startMapEntitySync } from '@/stores/mapEntitySync/start'
 import { RECHECK_INTERVAL } from '@/stores/mapEntitySync/useEntityManager'
 import { useSocketStore } from '@/stores/socket'
@@ -15,6 +16,14 @@ const user = reactive({
 const open = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined)
 const close = vi.fn(async () => {})
 const updateItems = vi.fn(async (_options: { isFull: boolean }) => {})
+const trackLinkChange = vi.fn(async () => {})
+const readLinkChange = vi.fn(
+  async (_session: object, change: WebSocketAPI.WSMarkerLinkData, observer: DetailReadObserver) => {
+    observer.start()
+    observer.received()
+    return { markers: change.markers.map(id => ({ id })), user: { id: 1 } }
+  },
+)
 const readMarkers = vi.fn<
   (
     _session: object,
@@ -28,7 +37,11 @@ const readMarkers = vi.fn<
 const recordPageStep =
   vi.fn<(metadata: DiagnosticMessage | undefined, step: DiagnosticStep) => void>()
 const emit = vi.fn()
-const listeners = new Map<string, (metadata: DiagnosticMessage, id: number) => void>()
+type PushListener = (
+  metadata: DiagnosticMessage,
+  data: number | WebSocketAPI.WSMarkerLinkData,
+) => void
+const listeners = new Map<string, PushListener>()
 const session = { scope: 'test' }
 
 vi.mock('@/stores', () => ({ useArchiveStore: () => ({}), useUserStore: () => user }))
@@ -49,15 +62,14 @@ vi.mock('@/stores/item', () => ({ useItemStore: () => ({ update: updateItems }) 
 vi.mock('@/stores/marker', () => ({
   useMarkerStore: () => ({ update: async () => {}, readMarkers }),
 }))
-vi.mock('@/stores/markerLink', () => ({ useMarkerLinkStore: () => ({ update: async () => {} }) }))
+vi.mock('@/stores/markerLink', () => ({
+  useMarkerLinkStore: () => ({ update: async () => {}, trackLinkChange, readLinkChange }),
+}))
 vi.mock('@/stores/socket/hooks', () => ({
   useSocket: () => ({
     context: ref({ status: 'OPEN' }),
     ipc: {
-      onWithMetadata: (
-        event: string,
-        listener: (metadata: DiagnosticMessage, id: number) => void,
-      ) => {
+      onWithMetadata: (event: string, listener: PushListener) => {
         listeners.set(event, listener)
       },
     },
@@ -134,6 +146,46 @@ describe('地图实体恢复核对', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(open).toHaveBeenLastCalledWith('2')
     expect(socket.hasCurrentCredentials).toBe(true)
+  })
+
+  it('识别删除关联推送并按组回读，和同时到达的新增通知分开处理', async ({ onTestFinished }) => {
+    const scope = effectScope()
+    onTestFinished(() => scope.stop())
+    scope.run(startMapEntitySync)
+    await vi.advanceTimersByTimeAsync(0)
+
+    const deleted = { groups: ['old'], markers: [11, 12] }
+    const added = { groups: ['new'], markers: [21, 22] }
+    const event = 'MarkerLinkageDeleted'
+    const metadata: DiagnosticMessage = {
+      trace: { id: 'deleted', accountId: '1', kind: 'push', startedAt: 0, event },
+      pageId: 'page',
+      bindingId: 'current',
+    }
+    expect(parseSocketEvent(JSON.stringify({ event, data: deleted }))).toEqual({
+      event,
+      args: [deleted],
+    })
+    expect(() => parseSocketEvent(JSON.stringify({ event, data: { markers: [11] } }))).toThrow(
+      'Invalid socket event data',
+    )
+    listeners.get(event)!(metadata, deleted)
+    listeners.get('MarkerLinked')!(
+      { ...metadata, trace: { ...metadata.trace, id: 'added', event: 'MarkerLinked' } },
+      added,
+    )
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(trackLinkChange).toHaveBeenCalledWith(session, { ...deleted, metadata })
+    expect(readLinkChange.mock.calls.map(([, change]) => change)).toEqual([deleted, added])
+    expect(emit.mock.calls).toEqual([
+      [event, deleted],
+      ['MarkerLinked', [{ id: 21 }, { id: 22 }], { id: 1 }],
+    ])
+    expect(recordPageStep).toHaveBeenCalledWith(
+      metadata,
+      expect.objectContaining({ code: 'push-dispatched', settles: 'processing' }),
+    )
   })
 
   it('沿用点位批量回读并分别记录各条推送的结果', async ({ onTestFinished }) => {

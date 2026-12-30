@@ -19,21 +19,30 @@ import { useMapMission } from '@/stores/mapState/hooks/useMapMission'
 const stores = vi.hoisted(() => ({
   allowed: true,
   linkMarker: vi.fn(),
+  isPreviewReady: vi.fn(() => true),
+  updateLinks: vi.fn(),
   tweakMarkers: vi.fn(),
   map: undefined as unknown,
   shortcut: undefined as unknown,
   success: vi.fn(),
+  warning: vi.fn(),
   error: vi.fn(),
 }))
 
-vi.mock('element-plus', () => ({ ElMessage: { success: stores.success, error: stores.error } }))
+vi.mock('element-plus', () => ({
+  ElMessage: { success: stores.success, warning: stores.warning, error: stores.error },
+}))
 vi.mock('@/components', async () => ({
   useAppWindow: (await import('@/components/AppWindow/hooks')).useAppWindow,
 }))
 vi.mock('@/packages/map', () => ({ GSMarkerLayer: { layerName: 'marker' } }))
 vi.mock('@/stores/access', () => ({ useAccessStore: () => ({ get: () => stores.allowed }) }))
 vi.mock('@/stores/markerLink', () => ({
-  useMarkerLinkStore: () => ({ linkMarker: stores.linkMarker }),
+  useMarkerLinkStore: () => ({
+    linkMarker: stores.linkMarker,
+    isPreviewReady: stores.isPreviewReady,
+    update: stores.updateLinks,
+  }),
 }))
 vi.mock('@/stores', () => ({
   useAccessStore: () => ({ get: () => stores.allowed }),
@@ -54,8 +63,8 @@ afterEach(() => {
 
 describe('窗口内的地图任务', () => {
   it('关联处置后丢弃旧提交的回调，新提交保持独立的 loading', async () => {
-    const previous = Promise.withResolvers<number>()
-    const next = Promise.withResolvers<number>()
+    const previous = Promise.withResolvers<{ group: string; syncing: boolean }>()
+    const next = Promise.withResolvers<{ group: string; syncing: boolean }>()
     stores.linkMarker.mockReturnValueOnce(previous.promise).mockReturnValueOnce(next.promise)
     const { submit, loading, reset } = useLinkCreate()
     const oldSuccess = vi.fn()
@@ -68,17 +77,40 @@ describe('窗口内的地图任务', () => {
     expect(loading.value).toBe(false)
     const current = submit(links, new Map(), newSuccess)
 
-    previous.resolve(1)
+    previous.resolve({ group: 'old', syncing: false })
     await old
     expect(loading.value).toBe(true)
     expect(oldSuccess).not.toHaveBeenCalled()
     expect(stores.success).not.toHaveBeenCalled()
 
-    next.resolve(2)
+    next.resolve({ group: 'new', syncing: false })
     await current
     expect(loading.value).toBe(false)
     expect(newSuccess).toHaveBeenCalledTimes(1)
     expect(stores.success).toHaveBeenCalledTimes(1)
+  })
+
+  it('关联已保存但回读未完成时提示同步中并结束编辑，避免重复提交', async () => {
+    stores.linkMarker.mockResolvedValueOnce({ group: 'new', syncing: true })
+    const { submit, loading } = useLinkCreate()
+    const close = vi.fn()
+    await submit([{ fromId: 1, toId: 2, meta: { key: '1-2' } }], new Map(), close)
+    expect(stores.linkMarker).toHaveBeenCalledTimes(1)
+    expect(stores.warning).toHaveBeenCalledWith(expect.stringContaining('已保存'))
+    expect(stores.error).not.toHaveBeenCalled()
+    expect(stores.success).not.toHaveBeenCalled()
+    expect(loading.value).toBe(false)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('原组尚未加载时先核对并保留草稿，避免用不完整的预览覆盖原组', async () => {
+    stores.isPreviewReady.mockReturnValueOnce(false)
+    const { submit } = useLinkCreate()
+    const close = vi.fn()
+    await submit([{ fromId: 1, toId: 2, meta: { key: '1-2' } }], new Map(), close)
+    expect(stores.updateLinks).toHaveBeenCalledExactlyOnceWith({ isFull: true })
+    expect(stores.linkMarker).not.toHaveBeenCalled()
+    expect(close).not.toHaveBeenCalled()
   })
 
   it('批量操作窗口更换实例后，旧请求结束不影响新窗口的提交', async () => {

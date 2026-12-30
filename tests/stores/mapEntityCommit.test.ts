@@ -88,6 +88,41 @@ describe('地图实体提交', () => {
     expect(result.rows).toEqual([])
   })
 
+  it('只允许删除后的在线回读在新组中复用关联 ID，兼容没有组号的旧删除记录', () => {
+    const edge = { id: 42, fromId: 1, toId: 2, groupId: 'old', version: 0 }
+    const deleted = planCommit(
+      state,
+      { batches: { markerLink: { confirmedDeleteIds: [42] } } },
+      rows(row(42, { resource: 'markerLink', entity: edge })),
+    )
+    const tombstone = deleted.rows[0]
+    expect(tombstone).toMatchObject({ deleted: true, deletedGroupId: 'old' })
+    const read = (
+      revision: number | undefined,
+      groupId: string,
+      archive = false,
+      record = tombstone,
+    ) =>
+      planCommit(
+        deleted.state,
+        {
+          revision,
+          atomic: true,
+          batches: { markerLink: { updates: [{ ...edge, groupId }], archive } },
+        },
+        rows(record),
+      )
+    expect(read(8, 'new').rows).toEqual([])
+    expect(read(undefined, 'new').rows).toEqual([])
+    expect(read(9, 'old').conflict).toBe(true)
+    expect(read(9, 'new', true).rows).toEqual([])
+    for (const record of [tombstone, { ...tombstone, deletedGroupId: undefined }]) {
+      const restored = read(9, 'new', false, record)
+      expect(restored.rows[0].entity).toEqual({ ...edge, groupId: 'new' })
+      expect(restored.rows[0].deleted).toBeUndefined()
+    }
+  })
+
   it('接受合法完整的空关联表', () => {
     const result = planCommit(
       state,

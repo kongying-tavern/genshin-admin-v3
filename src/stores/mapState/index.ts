@@ -4,7 +4,6 @@ import {
   useAreaStore,
   useItemStore,
   useItemTypeStore,
-  useMarkerLinkStore,
   useMarkerStore,
   useTileStore,
   useUserStore,
@@ -16,7 +15,6 @@ import {
   useMarkerAdvancedFilter,
   useMarkerBasicFilter,
   useMarkerFilter,
-  useMarkerLink,
   useMarkers,
   useTempLayers,
   useViewPort,
@@ -25,7 +23,6 @@ import {
 /** 地图非持久化状态，此类状态会在页面刷新后消失 */
 export const useMapStateStore = defineStore('global-map-state', () => {
   const archiveStore = useArchiveStore()
-  const markerLinkStore = useMarkerLinkStore()
   const markerStore = useMarkerStore()
   const tileStore = useTileStore()
   const areaStore = useAreaStore()
@@ -62,16 +59,6 @@ export const useMapStateStore = defineStore('global-map-state', () => {
     itemStore,
   })
 
-  // ============================== 点位关联 ==============================
-  const markerLinkInfoHook = useMarkerLink({
-    markerLinkStore,
-    markerIdMap: () => markerStore.idMap,
-    focusElements: interaction.focusElements,
-    currentMarkerIdMap: markersHook.currentMarkerIdMap,
-    staticMarkerIds: markersHook.staticMarkerIds,
-    setTempMarkers: markersHook.setTempMarkers,
-  })
-
   // ============================== 点位过滤器 ==============================
   const markerFilterHookOptions = {
     archiveStore,
@@ -93,8 +80,6 @@ export const useMapStateStore = defineStore('global-map-state', () => {
     interaction,
 
     ...markersHook,
-
-    ...markerLinkInfoHook,
 
     ...markerBasicFilterHook,
     ...markerAdvancedFilterHook,

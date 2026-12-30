@@ -57,6 +57,9 @@ export function planCommit(
         rows.push({
           ...key,
           deleted: confirmed ? true : undefined,
+          ...(confirmed && resource === 'markerLink' && row?.entity && 'groupId' in row.entity
+            ? { deletedGroupId: row.entity.groupId }
+            : {}),
           removedOnline: !batch.archive ? true : undefined,
         })
         if (row?.entity) counts.deleted++
@@ -68,7 +71,7 @@ export function planCommit(
       }
       const incoming = updates.get(id)!
       if (!acceptEntity(row, incoming, input.revision)) {
-        resourceConflict ||= !row?.deleted
+        resourceConflict ||= !row?.deleted || resource === 'markerLink'
         continue
       }
       const same = sameEntity(row?.entity, incoming)

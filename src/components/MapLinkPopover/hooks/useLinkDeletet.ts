@@ -14,8 +14,9 @@ export const useLinkDelete = () => {
     },
   })
 
-  onSuccess(() => {
-    ElMessage.success('删除成功')
+  onSuccess(({ syncing }) => {
+    if (syncing) ElMessage.warning('关联已删除，地图仍在同步')
+    else ElMessage.success('删除成功')
   })
 
   onError(err => {

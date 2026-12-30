@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import type { ModifyLinkOptions } from './MarkerLink'
-import type { GSMarkerInfo, MarkerLinkMission } from '@/packages/map'
+import type { GSMarkerInfo } from '@/packages/map'
 import { useSubscription } from '@vueuse/rxjs'
 import { ElMessage } from 'element-plus'
 import { animate } from 'popmotion'
-import { filter, finalize, map, race, repeat, switchMap, takeUntil, tap } from 'rxjs'
+import { filter, finalize, map, repeat, switchMap, takeUntil, tap } from 'rxjs'
 import { AppWindowTeleporter } from '@/components'
 import { GSLinkLayer, GSMarkerLayer } from '@/packages/map'
 import {
@@ -14,20 +13,22 @@ import {
   MapSubject,
   TempLayerIndex,
 } from '@/shared'
-import { useMapStateStore, useMarkerLinkStore, useMarkerStore } from '@/stores'
+import { useMapStateStore, useMarkerLinkStore } from '@/stores'
 import { useLinkOperate } from '../hooks'
 import BarItem from './BarItem.vue'
 import {
+  collectLinkGroups,
   IconMarkerLink,
   LinkIndicator,
+  linksForMission,
   LinkWindow,
   MarkerIndicatorLayer,
+  previewLinks,
   useLinkCreate,
   useLinkWindow,
 } from './MarkerLink'
 
 const mapStateStore = useMapStateStore()
-const markerStore = useMarkerStore()
 const markerLinkStore = useMarkerLinkStore()
 
 const containerRef = inject(mapContainerKey, ref())
@@ -50,7 +51,7 @@ const { info, isOpen, close$, close, open, dispose } = useLinkWindow({ loading }
 let task: symbol | undefined
 let closingWindow = false
 
-const { modifyLinks, deleteLink, extractLink, revestLink } = useLinkOperate()
+const { modifyLinks, addLink, deleteLink, extractLink, revestLink } = useLinkOperate()
 
 useSubscription(
   start$.subscribe(() => {
@@ -161,89 +162,26 @@ const focusLinkKey = computed({
   },
 })
 
-/**
- * 受影响关联组（已在编辑数据中）
- * @note 根据 正在编辑的关联项 计算
- */
-const containLinkGroups = computed(() => {
-  const groupIds = new Set<string>()
+/** 用当前关联表识别原组，点位快照可能还没同步到新组。 */
+const containLinkGroups = computed(() =>
+  collectLinkGroups(
+    [...modifyLinks.value.values()].flatMap(({ raw }) => [raw.fromId, raw.toId]),
+    markerLinkStore,
+  ),
+)
 
-  modifyLinks.value.forEach(({ raw }) => {
-    const fromMarker = markerStore.idMap.get(raw.fromId!)
-    fromMarker?.linkageId && groupIds.add(fromMarker.linkageId)
-    const toMarker = markerStore.idMap.get(raw.toId!)
-    toMarker?.linkageId && groupIds.add(toMarker.linkageId)
-  })
+/** 选中但还没确认的点位只预览原组。 */
+const tempContainLinkGroups = computed(() =>
+  collectLinkGroups(
+    [prevMarker.value?.id, nextMarker.value?.id],
+    markerLinkStore,
+    containLinkGroups.value,
+  ),
+)
 
-  const groups = new Map<string, Map<string, ModifyLinkOptions>>()
-
-  groupIds.forEach(groupId => {
-    const links = markerLinkStore.groupIdMap.get(groupId)
-    if (!links?.length) return
-    groups.set(
-      groupId,
-      links.reduce((map, link) => {
-        const { id, fromId, toId, linkAction } = link
-        const isReverse = fromId! > toId!
-        return map.set(
-          isReverse ? `${toId}-${fromId}-${linkAction}` : `${fromId}-${toId}-${linkAction}`,
-          { isDelete: false, isMerge: true, isReverse, raw: link, id: `${id}` },
-        )
-      }, new Map<string, ModifyLinkOptions>()),
-    )
-  })
-
-  return groups
-})
-
-/**
- * 受影响关联组（临时）
- * @note 根据当前选中点位计算
- */
-const tempContainLinkGroups = computed(() => {
-  const groups = new Map<string, Map<string, ModifyLinkOptions>>()
-  void [prevMarker.value?.linkageId, nextMarker.value?.linkageId].forEach(groupId => {
-    if (!groupId || containLinkGroups.value.has(groupId)) return
-    const links = markerLinkStore.groupIdMap.get(groupId)
-    if (!links?.length) return
-    groups.set(
-      groupId,
-      links.reduce((map, link) => {
-        const { id, fromId, toId, linkAction } = link
-        const isReverse = fromId! > toId!
-        return map.set(
-          isReverse ? `${toId}-${fromId}-${linkAction}` : `${fromId}-${toId}-${linkAction}`,
-          { isDelete: false, isMerge: true, isReverse, raw: link, id: `${id}` },
-        )
-      }, new Map<string, ModifyLinkOptions>()),
-    )
-  })
-  return groups
-})
-
-/**
- * 预处理关联项
- * @note 提交之前的结果预览
- */
-const previewLinkGroups = computed(() => {
-  const result = new Map<string, ModifyLinkOptions>()
-  const { merge, showDelete } = config.value
-  modifyLinks.value.forEach((link, key) => {
-    if (link.isDelete && !showDelete) return
-    result.set(key, link)
-  })
-  if (merge) {
-    containLinkGroups.value.forEach(group => {
-      group.forEach((link, key) => {
-        if (link.isDelete && !showDelete) return
-        const isModifying = modifyLinks.value.get(key)
-        if (isModifying && isModifying.isReverse === link.isReverse) return
-        result.set(key, link)
-      })
-    })
-  }
-  return result
-})
+const previewLinkGroups = computed(() =>
+  previewLinks(modifyLinks.value, containLinkGroups.value, config.value),
+)
 
 // ==================== 逻辑处理 ====================
 
@@ -251,8 +189,14 @@ const previewLinkGroups = computed(() => {
 const clearSelect = () => {
   mapStateStore.tempLayer.remove(TempLayerIndex.BeforeMarker)
   stopAnimation.value?.()
-  mapStateStore.interaction.removeFocus(GSMarkerLayer.layerName)
-  mapStateStore.setTempMarkers('markerLink', [])
+  if (prevMarker.value) {
+    // 任务期间普通点位聚焦已暂停，取消选择时也需要临时恢复交互。
+    mapStateStore.interaction.resumeFocus(GSMarkerLayer.layerName)
+    mapStateStore.interaction.removeFocus(GSMarkerLayer.layerName)
+    if (isProcessing.value) mapStateStore.interaction.pauseFocus(GSMarkerLayer.layerName)
+  }
+  mapStateStore.setTempMarkers('markerLinkSelection', [])
+  hoverMarker.value = undefined
   nextMarker.value = undefined
   prevMarker.value = undefined
 }
@@ -286,20 +230,7 @@ watch(
   groups => {
     mapStateStore.interaction.removeFocus(GSLinkLayer.layerName)
     if (!isProcessing.value) return
-    const result: MarkerLinkMission[] = []
-    groups.forEach(({ isDelete, raw, id: key }) => {
-      if (isDelete) return
-      result.push({
-        groupId: raw.groupId,
-        meta: {
-          key: raw.id ? `${raw.id}` : key,
-        },
-        toId: raw.toId,
-        fromId: raw.fromId,
-        linkAction: raw.linkAction,
-      })
-    })
-    update(result)
+    update(linksForMission(groups))
   },
   { deep: true },
 )
@@ -313,11 +244,12 @@ useSubscription(
           tap(({ info }) => {
             linkIndicatorPosition.value = info.coordinate ? { x: info.x, y: info.y } : undefined
           }),
-          takeUntil(race(end$, MapSubject.drag)),
+          takeUntil(MapSubject.drag),
           finalize(() => {
             linkIndicatorPosition.value = undefined
           }),
           repeat(),
+          takeUntil(end$),
         ),
       ),
     )
@@ -408,7 +340,7 @@ useSubscription(
     .pipe(
       switchMap(() => {
         return MapSubject.click.pipe(
-          filter(({ event }) => Boolean(event.leftButton)),
+          filter(({ event }) => !loading.value && Boolean(event.leftButton)),
 
           map(({ info }) => {
             // 如果点击信息为空，取消
@@ -432,7 +364,7 @@ useSubscription(
                   data: [markerInfo],
                 }),
               )
-              mapStateStore.setTempMarkers('markerLink', [markerInfo])
+              mapStateStore.setTempMarkers('markerLinkSelection', [markerInfo])
               prevMarker.value = markerInfo
             }
 
@@ -461,7 +393,7 @@ useSubscription(
                   ],
                 }),
               )
-              mapStateStore.setTempMarkers('markerLink', [prevMarker.value, markerInfo])
+              mapStateStore.setTempMarkers('markerLinkSelection', [prevMarker.value, markerInfo])
               nextMarker.value = markerInfo
             }
 
@@ -489,25 +421,7 @@ useSubscription(
     .subscribe(({ prev, next, action }) => {
       if (!prev.id || !next.id) return ElMessage.error('所选点位 id 字段为空')
 
-      const isReverse = prev.id > next.id
-      const linkKey = isReverse
-        ? `${next.id}-${prev.id}-${action}`
-        : `${prev.id}-${next.id}-${action}`
-
-      modifyLinks.value.set(linkKey, {
-        id: `temp-${crypto.randomUUID()}`,
-        isReverse,
-        isDelete: false,
-        isMerge: false,
-        isTemp: true,
-        raw: {
-          fromId: prev.id,
-          toId: next.id,
-          linkAction: action,
-        },
-      })
-      triggerRef(modifyLinks)
-
+      addLink(prev.id, next.id, action)
       clearSelect()
     }),
 )

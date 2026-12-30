@@ -231,6 +231,7 @@ export async function fetchItemAreas(task: ManagerTask) {
 
 export async function fetchLinkGroups(groups?: string[]) {
   const { data } = await Apis.marker_link.getMarkerLinkageList({
+    shareRequest: false,
     data: groups?.length ? { groupIds: groups } : { isTraverse: true },
   })
   return decodeLinkGroups(data, groups)
