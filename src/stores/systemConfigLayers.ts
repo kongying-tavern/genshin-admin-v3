@@ -271,13 +271,17 @@ const suppliesDefault = (formal: unknown, beta: unknown): boolean => {
   return Object.entries(beta).some(([key, value]) => suppliesDefault(get(formal, [key]), value))
 }
 
-/** 正式配置优先，Beta 只启用额外的插件并补充缺省字段。 */
+/** 正式配置优先，Beta 可新增地区、启用额外的插件并补充缺省字段。 */
 export const resolveMarkerExtras = (config: DTO.DadianJSON, hasBeta: boolean) => {
   const enabledExtrasByArea = new Map<string, EnabledExtraDetails[]>()
   const mergedAreaExtraConfigs: Record<string, DTO.ExtraConfig> = {}
+  const plugins = config.plugins ?? {}
+  const betaPlugins = hasBeta ? config.pluginsBeta : undefined
+  const areaCodes = new Set([...Object.keys(plugins), ...Object.keys(betaPlugins ?? {})])
 
-  for (const [areaCode, formal] of Object.entries(config.plugins ?? {})) {
-    const beta = hasBeta ? config.pluginsBeta?.[areaCode] : undefined
+  for (const areaCode of areaCodes) {
+    const formal = plugins[areaCode] ?? {}
+    const beta = betaPlugins?.[areaCode]
     const keys = [...new Set([...extraKeys(formal), ...extraKeys(beta)])]
     const mergedConfig = defaultsDeep({}, formal.extraConfig, beta?.extraConfig)
     mergedAreaExtraConfigs[areaCode] = pick(mergedConfig, keys)

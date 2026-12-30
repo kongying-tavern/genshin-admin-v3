@@ -229,6 +229,35 @@ describe('系统配置叠层解析', () => {
 })
 
 describe('系统配置插件权限与原文', () => {
+  it('仅有 Beta 权限时才解析只在 pluginsBeta 中配置的地区层级', () => {
+    const underground = {
+      useDetail: true,
+      levels: [{ label: '洞窟', value: 'cave', children: [{ label: '下层', value: 'lower' }] }],
+    }
+    const config: DTO.DadianJSON = {
+      pluginsBeta: {
+        'GS:BETA': { extra: ['underground'], extraConfig: { underground } },
+      },
+    }
+
+    const beta = resolveMarkerExtras(config, true)
+    expect(beta.mergedAreaExtraConfigs['GS:BETA']).toEqual({ underground })
+    expect(beta.enabledExtrasByArea.get('GS:BETA')).toEqual([
+      {
+        key: 'underground',
+        config: underground,
+        sourcePaths: [
+          'pluginsBeta["GS:BETA"].extra[0]',
+          'pluginsBeta["GS:BETA"].extraConfig.underground',
+        ],
+      },
+    ])
+
+    const formal = resolveMarkerExtras(config, false)
+    expect(formal.mergedAreaExtraConfigs).not.toHaveProperty('GS:BETA')
+    expect(formal.enabledExtrasByArea.has('GS:BETA')).toBe(false)
+  })
+
   it('切换 Beta 权限后恢复正式叠层和点位扩展，原始输入始终不变', () => {
     const config: DTO.DadianJSON = {
       plugins: {
